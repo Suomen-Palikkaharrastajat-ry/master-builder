@@ -147,6 +147,7 @@ view config =
                     ]
                 ]
             , Attr.attribute "aria-label" config.closeLabel
+            , Attr.title config.closeLabel
             ]
             [ Html.text config.closeLabel ]
             :: config.content

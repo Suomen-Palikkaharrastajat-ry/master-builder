@@ -302,6 +302,13 @@ viewMenuToggle config =
              else
                 config.openLabel
             )
+        , Attr.title
+            (if config.isOpen then
+                config.closeLabel
+
+             else
+                config.openLabel
+            )
         , Attr.id (config.controls ++ "-toggle")
         , Attr.attribute "aria-controls" config.controls
         , Attr.attribute "aria-expanded"

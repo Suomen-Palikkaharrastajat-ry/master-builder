@@ -152,6 +152,7 @@ renderToast closeLabel config =
                         , Bp.focus_visible [ Tw.outline_none, Tw.ring_2, TwEx.ring_brand ]
                         ]
                     , Attr.attribute "aria-label" closeLabel
+                    , Attr.title closeLabel
                     , Events.onClick onClose
                     ]
                     [ FeatherIcons.x

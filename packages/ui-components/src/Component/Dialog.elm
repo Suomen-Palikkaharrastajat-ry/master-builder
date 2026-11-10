@@ -69,6 +69,7 @@ view config =
                             , Bp.focus_visible [ Tw.outline_none, Tw.ring_2, TwEx.ring_brand, Tw.ring_offset_2 ]
                             ]
                         , Attr.attribute "aria-label" config.closeLabel
+                        , Attr.title config.closeLabel
                         , Attr.attribute "autofocus" ""
                         , Events.onClick config.onClose
                         ]

@@ -272,6 +272,7 @@ toHtml (Button config) =
                 ([ baseClasses
                  , Attr.type_ "button"
                  , Attr.disabled isInactive
+                 , Attr.title config.label
                  ]
                     ++ iconOnlyAttrs
                     ++ loadingAttrs
@@ -285,6 +286,7 @@ toHtml (Button config) =
                 ([ baseClasses
                  , Attr.type_ "submit"
                  , Attr.disabled isInactive
+                 , Attr.title config.label
                  ]
                     ++ iconOnlyAttrs
                     ++ loadingAttrs
@@ -314,6 +316,7 @@ toHtml (Button config) =
             Html.a
                 ([ baseClasses ]
                     ++ iconOnlyAttrs
+                    ++ [ Attr.title config.label ]
                     ++ linkAttrs
                     ++ targetAttrs
                 )
