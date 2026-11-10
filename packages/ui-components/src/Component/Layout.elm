@@ -519,6 +519,13 @@ viewSiteMenuToggle config menu =
              else
                 config.strings.openMenu
             )
+        , Attr.title
+            (if menu.isOpen then
+                config.strings.closeMenu
+
+             else
+                config.strings.openMenu
+            )
         , Attr.attribute "aria-expanded"
             (if menu.isOpen then
                 "true"
