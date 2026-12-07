@@ -144,7 +144,14 @@ export function wirePocketBaseAuthPorts(app, options = {}) {
 
   async function signIn(Class, pbBaseUrl) {
     try {
+      // Start from a clean slate: drop our stored auth and the SDK's own
+      // `pocketbase_auth` copy, which an old token can otherwise linger in and
+      // get sent with the sign-in requests. Synchronous, so the popup below
+      // still opens inside the click.
+      clearStoredAuth()
+      localStorage.removeItem('pocketbase_auth')
       const pb = new Class(pbBaseUrl)
+      pb.authStore.clear()
       // No await before this call: it opens the popup, which must happen inside the click.
       const authData = await pb.collection('users').authWithOAuth2({ provider: providerName })
       if (app.ports.oauthPopupResult) {
