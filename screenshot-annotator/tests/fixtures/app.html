@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixture app</title>
+<style>
+  body { margin: 0; font: 16px/1.5 "DejaVu Sans", sans-serif; color: #1f2937; background: #f3f4f6; }
+  header { position: sticky; top: 0; height: 56px; background: #05131D; color: #fff; display: flex;
+           align-items: center; padding: 0 16px; z-index: 10; }
+  header .brand::before { content: "\25A0  "; color: #FAC80A; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.15); padding: 16px; margin: 16px 0; }
+  .card h2 { margin: 0 0 8px; font-size: 20px; }
+  .avatar { width: 48px; height: 48px; border-radius: 50%; vertical-align: middle; }
+  .user-name { font-weight: 600; margin-left: 8px; }
+  .scroller { height: 80px; overflow: auto; border: 1px solid #d1d5db; }
+  .scroller p { margin: 0; height: 40px; }
+  .fab { position: fixed; right: 16px; bottom: 16px; width: 56px; height: 56px; border-radius: 50%;
+         background: #237841; color: #fff; border: none; font-size: 28px; }
+  .tall { height: 900px; background: linear-gradient(#fff, #e5e7eb); }
+  label { display: block; margin-top: 8px; }
+  input { font: inherit; padding: 4px 8px; border: 1px solid #9ca3af; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header><span class="brand" id="brand">Fixture App</span></header>
+<main>
+  <section class="card" id="profile" data-testid="profile-card">
+    <h2>Profile</h2>
+    <img class="avatar" src="avatar.png" alt="avatar"><span class="user-name" id="user-name">Asko Esimerkki</span>
+    <p id="contact">Contact: asko.esimerkki@example.org or +358 40 123 4567.</p>
+    <p id="hetu">HETU 131052-308T, IBAN FI49 5000 9420 0287 30.</p>
+  </section>
+  <section class="card" id="form">
+    <h2>Settings</h2>
+    <label>Name <input id="f-name" name="fullname" value="Asko Esimerkki"></label>
+    <label>Email <input id="f-email" type="email" value="asko@example.org"></label>
+    <label>Phone <input id="f-phone" type="tel" value="040 765 4321"></label>
+    <label>Note <input id="f-note" value="Remember the milk"></label>
+    <label><input type="checkbox" id="f-check" checked> Subscribe</label>
+  </section>
+  <section class="card" id="media">
+    <h2>Media</h2>
+    <img id="photo" src="photo.png" width="160" height="100" alt="photo">
+    <canvas id="canvas" width="120" height="60"></canvas>
+    <x-widget id="widget"></x-widget>
+    <div class="scroller" id="scroller"><p>row one</p><p>row two</p><p>row three</p><p>row four</p></div>
+  </section>
+  <section class="card" id="text">
+    <h2>About</h2>
+    <p id="para">Lorem text that wraps across several lines so the skeleton filter has more than one line box to
+      draw. It keeps going for a while to make sure that the paragraph definitely wraps at this width.</p>
+    <p>Version 2.4.1 released 2024-05-01; 128 items.</p>
+  </section>
+  <div class="tall"></div>
+</main>
+<button class="fab" id="fab">+</button>
+<script>
+  const c = document.getElementById("canvas").getContext("2d");
+  c.fillStyle = "#C91A09"; c.fillRect(0, 0, 120, 60);
+  c.fillStyle = "#fff"; c.fillRect(40, 20, 40, 20);
+  customElements.define("x-widget", class extends HTMLElement {
+    constructor() {
+      super();
+      const r = this.attachShadow({ mode: "open" });
+      r.innerHTML = `<style>b { color: #AC78BA; }</style><b id="shadow-text">Shadow content</b>`;
+    }
+  });
+  if (location.search.includes("shift")) {
+    // "New release" of the app: a banner pushes everything down and the user's name changed.
+    const banner = document.createElement("div");
+    banner.style.cssText = "height:120px;background:#FAC80A;margin:16px 0";
+    banner.textContent = "New feature banner";
+    document.querySelector("main").prepend(banner);
+    document.getElementById("user-name").textContent = "Another Person";
+  }
+  document.getElementById("scroller").scrollTop = 40;
+  document.getElementById("f-note").value = "Typed by user";
+</script>
+</body>
+</html>
