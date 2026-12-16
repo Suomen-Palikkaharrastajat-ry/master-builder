@@ -52,6 +52,103 @@ make shots R=docs/shots ARGS="--base-url http://localhost:1234 --format svg --st
 the extension uses, and writes the image. `--strict` fails when an anchored element is missing.
 That is useful in CI to notice that a doc screenshot needs attention.
 
+The runner finishes CSS animations and transitions instantly (end states, such as fade-ins, still apply) and hides text carets on the page (and emulates
+reduced motion) before page scripts run, so a shot never catches an element mid-animation.
+`--freeze-time 2025-01-01T12:00:00Z` also fixes `Date.now()` for pages that show dates or
+"5 minutes ago".
+
+## Checking screenshots for drift
+
+After a UI change, find out which committed screenshots went stale without overwriting them:
+
+```sh
+make shots-check R=docs/shots                         # compare, write shots-report/
+make shots-check R=docs/shots ARGS=--update           # accept: rewrite changed and missing images
+make shots-check R=docs/shots REPORT=build/drift ARGS="--base-url http://localhost:1234 --threshold 0.002"
+```
+
+`--compare` renders every recipe the same way as `make shots`, but compares the result with the
+image that would have been written (next to the recipe, or in `--out-dir`). `--update` does the same
+and then rewrites only the images that changed or are missing. Each recipe is reported as
+`unchanged`, `changed`, `missing` (no committed image yet) or `error`, plus any anchor warnings.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--threshold R` | `0.001` | Fraction of differing pixels still counted as unchanged. One changed word is about 0.08% of a 1280×800 shot. A size change always counts as changed |
+| `--channel-tolerance N` | `16` | A pixel differs when any RGBA channel differs by more than N (0–255) |
+| `--report-dir DIR` | `shots-report` | Where the report goes (see below) |
+| `--strict` | off | Also fail on anchor warnings |
+
+Exit status:
+- `0`: nothing changed. With `--update`, everything that changed has been rewritten.
+- `1`: drift. An image changed or has no baseline, or, with `--strict`, an anchor could not be
+  resolved.
+- `2`: an error. A recipe failed to render, a baseline could not be read, or the report directory
+  was refused. Errors take precedence over drift.
+
+The report directory gets `report.json` (machine-readable, one entry per recipe with status,
+diff ratio, sizes, the bounding box of the change, warnings and errors), `summary.md` (a Markdown
+table suitable for a PR comment), and for each changed recipe `name.diff.png` (the old image
+dimmed, changed pixels in magenta, area only one image covers in cyan) and `name.actual.png`.
+Images keep the recipes' folder structure. When `GITHUB_STEP_SUMMARY` is set, the summary is
+appended to it.
+The runner marks report directories it creates with a `.palikkashot-report` file and only ever
+deletes its own `report.json`, `summary.md`, `*.diff.png` and `*.actual.*` files there. It refuses
+to use a non-empty directory without that marker.
+
+Images are decoded and compared inside the same headless Chromium (canvas `getImageData`), so
+there is no numpy/Pillow dependency, and a 1280×20000 page compares in about a second.
+Rendering differs between machines (fonts, hinting), so generate the baselines in the same
+environment that checks them, for example the nix invocation below. Raise `--threshold` or
+`--channel-tolerance` only if the same commit shows noise.
+
+### Python and Playwright
+
+`make shots` and `make shots-check` run `$(PYTHON)`, which defaults to `playwright-python`. That
+wrapper exists only on the agent sandbox image; the repo's `devenv.nix` does not provide Python
+or Playwright. Elsewhere, point `PYTHON` at Python 3 with Playwright and matching browsers from
+nixpkgs:
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH=$(nix build --impure --no-link --print-out-paths \
+  --expr '(builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}.playwright-driver.browsers')
+make shots-check R=docs/shots PYTHON="nix shell --impure --expr 'with builtins.getAttr builtins.currentSystem (builtins.getFlake \"nixpkgs\").legacyPackages; python3.withPackages (ps: [ ps.playwright ])' --command python3"
+```
+
+(The `PYTHON` expression avoids `${…}`, which make would expand itself.)
+
+The commands above were checked locally: `runner/palikkashot_run.py --help` runs this way. The
+Python package and the browsers come from the same nixpkgs, so their versions match.
+
+Example GitHub Actions job. It is **untested** and is not wired into any workflow. It uses this
+repo family's `setup-nix` composite action and assumes the site under test is already being
+served on port 1234:
+
+```yaml
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      # … start the site on http://localhost:1234 here …
+      - name: Check doc screenshots for drift
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH=$(nix build --impure --no-link --print-out-paths \
+            --expr '(builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}.playwright-driver.browsers')
+          nix shell --impure --expr \
+            'with (builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}; python3.withPackages (ps: [ ps.playwright ])' \
+            --command python3 screenshot-annotator/runner/palikkashot_run.py docs/shots \
+              --compare --report-dir shots-report --base-url http://localhost:1234
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screenshot-drift
+          path: shots-report/
+```
+
 ## Layout
 
 | Path | Purpose |

@@ -7,6 +7,7 @@
 ##   make dist-firefox  — .xpi for Firefox (about:debugging → Load Temporary Add-on)
 ##   make dist-chrome   — .zip for Chrome (or load the folder via chrome://extensions → Load unpacked)
 ##   make shots R=docs/shots  — regenerate screenshots from recipes, headless
+##   make shots-check R=docs/shots  — report screenshots that drifted from their recipes (ARGS=--update accepts)
 ##   make clean         — remove build artifacts
 
 SRC_DIR   := $(dir $(realpath $(lastword $(MAKEFILE_LIST))))
@@ -15,12 +16,16 @@ VERSION   := $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' $(SRC_DIR)manif
 
 # Tools come from nixpkgs on demand; nothing is installed globally.
 WEB_EXT   := nix run nixpkgs\#web-ext --
-PYTHON    := playwright-python
+# Python 3 with the playwright package and PLAYWRIGHT_BROWSERS_PATH set. `playwright-python` is a
+# wrapper that exists on the agent sandbox image only (not in devenv.nix); elsewhere override it, e.g.
+# PYTHON="nix shell … --command python3" as shown in README.md (Checking screenshots for drift).
+PYTHON    ?= playwright-python
+REPORT    ?= shots-report
 
 # Everything the extension needs at runtime (tests, runner and build files stay out of the packages).
 PACKAGE   := manifest.json background.js platform.js engine ui icons
 
-.PHONY: help test lint dist dist-firefox dist-chrome shots clean
+.PHONY: help test lint dist dist-firefox dist-chrome shots shots-check clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -50,5 +55,8 @@ dist-chrome: ## Build .zip for Chrome
 shots: ## Regenerate screenshots from recipes: make shots R=path/to/recipes [ARGS=--base-url ...]
 	$(PYTHON) "$(SRC_DIR)runner/palikkashot_run.py" $(R) $(ARGS)
 
+shots-check: ## Check screenshots for drift: make shots-check R=path/to/recipes [REPORT=shots-report] [ARGS=--update]
+	$(PYTHON) "$(SRC_DIR)runner/palikkashot_run.py" $(R) --compare --report-dir "$(REPORT)" $(ARGS)
+
 clean: ## Remove build artifacts
-	rm -rf "$(ARTIFACTS)" "$(SRC_DIR)tests/__pycache__"
+	rm -rf "$(ARTIFACTS)" "$(SRC_DIR)tests/__pycache__" "$(SRC_DIR)runner/__pycache__"

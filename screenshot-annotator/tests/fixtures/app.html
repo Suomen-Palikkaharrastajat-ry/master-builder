@@ -74,6 +74,16 @@
     document.querySelector("main").prepend(banner);
     document.getElementById("user-name").textContent = "Another Person";
   }
+  if (location.search.includes("fade")) {
+    // A typical fade-in that only reaches its visible end state via animation-fill-mode.
+    const st = document.createElement("style");
+    st.textContent = "@keyframes fadein{from{opacity:0}to{opacity:1}} #fade{opacity:0;animation:fadein 5s 1s forwards}";
+    document.head.appendChild(st);
+    const el = document.createElement("p");
+    el.id = "fade";
+    el.textContent = "Fades in";
+    document.querySelector("main").prepend(el);
+  }
   document.getElementById("scroller").scrollTop = 40;
   document.getElementById("f-note").value = "Typed by user";
 </script>
