@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Variants fixture</title>
+<style>
+  :root { --bg: #ffffff; --fg: #05131d; --panel: #f3f4f6; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #05131d; --fg: #f9fafb; --panel: #1f2937; } }
+  /* Sites that switch theme themselves (class, attribute or saved setting) instead of the media query. */
+  html.dark, html[data-theme="dark"] { --bg: #05131d; --fg: #f9fafb; --panel: #1f2937; }
+  html.dark body { background: #402020; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  main { padding: 24px; }
+  .panel { background: var(--panel); padding: 16px; border-radius: 8px; width: 420px; }
+  .scroller { height: 80px; overflow: auto; border: 1px solid #9ca3af; margin-top: 12px; }
+  #marker[hidden] { display: none; }
+  /* Pinned to the top-right corner so its pixel position never depends on font metrics. */
+  #marker { position: fixed; top: 0; right: 0; width: 40px; height: 40px; background: #fac80a; color: #05131d; }
+</style>
+<script>
+  // A site that keeps its theme in localStorage (read before first paint).
+  try { if (localStorage.getItem("theme") === "dark") document.documentElement.classList.add("dark"); } catch (_) {}
+</script>
+</head>
+<body>
+<main>
+  <h1 id="title" data-i18n="title">Settings</h1>
+  <div class="panel" data-testid="panel">
+    <label for="name" data-i18n="name">Your name</label><br>
+    <input id="name" value="Aino">
+    <select id="pick"><option data-i18n="one">One</option><option>Two</option></select>
+    <button type="button" data-testid="save" data-i18n="save">Save</button>
+    <button type="button" class="named" data-i18n="cancel">Cancel</button>
+    <div class="scroller"><p data-i18n="long">A long text that scrolls inside its box. A long text that scrolls inside its box. A long text that scrolls inside its box. A long text that scrolls inside its box.</p></div>
+  </div>
+  <p><span id="marker" hidden>init</span></p>
+</main>
+<script>
+  const FI = { title: "Asetukset", name: "Nimesi", one: "Yksi", save: "Tallenna", cancel: "Peruuta",
+    long: "Pitkä teksti, joka vierii laatikossaan. Pitkä teksti, joka vierii laatikossaan. Pitkä teksti, joka vierii laatikossaan." };
+  const lang = new URLSearchParams(location.search).get("lang");
+  if (lang === "fi") {
+    document.documentElement.lang = "fi";
+    for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = FI[el.dataset.i18n];
+  }
+  // --init-script tests: the runner's variant is visible to the page.
+  if (globalThis.PALIKKASHOT_VARIANT && globalThis.PALIKKASHOT_SHOW_MARKER) {
+    const m = document.getElementById("marker");
+    m.hidden = false;
+    m.textContent = `variant ${globalThis.PALIKKASHOT_VARIANT.lang || "-"} ${globalThis.PALIKKASHOT_VARIANT.scheme}`;
+  }
+</script>
+</body>
+</html>

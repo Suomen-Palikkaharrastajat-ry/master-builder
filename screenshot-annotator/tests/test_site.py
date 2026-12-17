@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT / "site"))
 sys.path.insert(0, str(ROOT / "site" / "tools"))
 import build  # noqa: E402
 import shots  # noqa: E402  (site/tools/shots.py: the clip used for UI screenshots)
+import variants as V  # noqa: E402  (runner/variants.py: images per recipe; helpers put runner/ on the path)
 
 PREFIX = "/master-builder/"
 DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "styles", "shortcuts"]
@@ -47,9 +48,9 @@ PAGES = ["index.html", "demo/index.html"] + [f"docs/{d}.html" for d in DOCS]
 FULL = os.environ.get("PS_SITE_FULL") == "1"
 # Visible elements (not the frame's element, its ancestors or descendants, nor hidden by the recipe) whose box
 # intersects the recipe's resolved frame. Returns their CSS paths.
-NEIGHBOURS = """(recipe) => {
+NEIGHBOURS = """([recipe, lang]) => {
   const PS = Palikkashot;
-  const { state } = PS.recipe.toState(PS.snapshot.snapshot(), recipe);
+  const { state } = PS.recipe.toState(PS.snapshot.snapshot(), recipe, { lang });
   const f = state.frame, target = PS.anchor.resolve(recipe.frame.target);
   const skip = (recipe.ops || []).filter((o) => o.op === 'hide').map((o) => PS.anchor.resolve(o.target)).filter(Boolean);
   const bad = [];
@@ -308,21 +309,30 @@ class SiteTest(unittest.TestCase):
         return f"http://127.0.0.1:{srv.server_address[1]}"
 
     def test_docs_frames_do_not_cut_neighbours(self):
-        """No docs image shows a sliver of a neighbouring element: every recipe frame, and the clip of the
-        personal-data screenshot, stays clear of elements that are not part of the framed element."""
+        """No docs image shows a sliver of a neighbouring element: every recipe frame (in every colour scheme and
+        language it is rendered in), and the clip of the personal-data screenshot, stays clear of elements that are
+        not part of the framed element."""
         base = self.serve_at_root()
         recipes = sorted((ROOT / "site/shots").glob("*.recipe.json")) + sorted((ROOT / "site/shots-styled").glob("*.recipe.json"))
         self.assertGreaterEqual(len(recipes), 10)
+        checked_variants = 0
         for path in recipes:
             recipe = json.loads(path.read_text(encoding="utf-8"))
-            with self.subTest(recipe=path.name):
-                self.assertEqual(recipe["frame"].get("padMode"), "clear")
-                page = self.context.new_page()
-                page.goto(base + urlsplit(recipe["url"]).path + "#" + urlsplit(recipe["url"]).fragment, wait_until="networkidle")
-                page.evaluate("document.fonts.ready")
-                bad = page.evaluate(NEIGHBOURS, recipe)
-                self.assertEqual(bad, [], f"{path.name}: the frame cuts into neighbouring elements")
-                page.close()
+            cfg = V.config(recipe)
+            for variant in V.expand(recipe):
+                with self.subTest(recipe=path.name, variant=variant.label):
+                    self.assertEqual(recipe["frame"].get("padMode"), "clear")
+                    url = urlsplit(V.lang_url(recipe["url"], cfg["lang"], variant.lang, variant.default_lang))
+                    ctx = self.browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1,
+                                                   color_scheme=variant.scheme, **({"locale": variant.lang} if variant.lang else {}))
+                    page = ctx.new_page()
+                    page.goto(base + url.path + (f"?{url.query}" if url.query else "") + "#" + url.fragment, wait_until="networkidle")
+                    page.evaluate("document.fonts.ready")
+                    bad = page.evaluate(NEIGHBOURS, [recipe, variant.lang])
+                    self.assertEqual(bad, [], f"{path.name} {variant.label}: the frame cuts into neighbouring elements")
+                    checked_variants += bool(variant.suffix)
+                    ctx.close()
+        self.assertGreaterEqual(checked_variants, 3, "the variants recipe is checked in dark and in Finnish too")
         # The personal-data image is a screenshot of the stage, clipped around the cloned profile card.
         page = self.context.new_page()
         page.goto(base + "/demo/index.html#/members", wait_until="networkidle")
@@ -336,7 +346,8 @@ class SiteTest(unittest.TestCase):
         page.close()
 
     def test_committed_docs_recipes_still_match_the_demo(self):
-        """The docs recipes render with --strict: every anchor still resolves on the current demo."""
+        """The docs recipes render with --strict: every anchor still resolves on the current demo, in every
+        variant (colour scheme and language) a recipe lists."""
         root = self.serve_at_root()
         with tempfile.TemporaryDirectory() as out:
             proc = subprocess.run(
@@ -345,9 +356,12 @@ class SiteTest(unittest.TestCase):
                  "--freeze-time", "2026-01-01T12:00:00Z"],
                 capture_output=True, text=True, timeout=300)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            recipes = sorted(p.name.removesuffix(".recipe.json") for p in (ROOT / "site/shots").glob("*.recipe.json"))
-            self.assertGreaterEqual(len(recipes), 5)
-            self.assertEqual(sorted(p.stem for p in Path(out).glob("*.png")), recipes)
+            paths = sorted((ROOT / "site/shots").glob("*.recipe.json"))
+            self.assertGreaterEqual(len(paths), 5)
+            expected = sorted(V.output_name(p, v, "png") for p in paths
+                              for v in V.expand(json.loads(p.read_text(encoding="utf-8"))))
+            self.assertIn("variants-signup.fi.dark.png", expected)
+            self.assertEqual(sorted(p.name for p in Path(out).glob("*.png")), expected)
             # The team style example: recipes without colours, rendered with --style.
             proc = subprocess.run(
                 [sys.executable, str(ROOT / "runner/palikkashot_run.py"), str(ROOT / "site/shots-styled"), "--strict",
@@ -382,6 +396,11 @@ class SiteTest(unittest.TestCase):
                     self.assertIn("Screenshot generated in CI", page.text_content("main"))
             page.close()
         if FULL:
+            page = self.open("docs/recipes.html")
+            shots_on_page = page.evaluate("[...document.querySelectorAll('#variants ~ .pair img')].map((i) => i.dataset.shot)")
+            self.assertEqual(sorted(shots_on_page), sorted(["variants-signup", "variants-signup.dark",
+                                                                "variants-signup.fi", "variants-signup.fi.dark"]))
+            page.close()
             for doc, snippet in [("recipes", "drift-summary.md"), ("guides", "guide-example.md")]:
                 page = self.open(f"docs/{doc}.html")
                 self.assertGreater(len(page.text_content(f'pre[data-snippet="{snippet}"]') or ""), 40, snippet)
@@ -426,6 +445,36 @@ class SiteTest(unittest.TestCase):
         self.assertIn("signed up for Build night", page.text_content("#su-message"))
         self.assertEqual(self.errors, [])
         self.assertEqual(self.outside, [])
+
+    def test_demo_in_finnish_keeps_test_ids_and_ids(self):
+        ids = """() => ({ test: [...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid).sort(),
+                          ids: [...document.querySelectorAll('[id]')].map((e) => e.id).sort() })"""
+        en = self.open("demo/index.html#/signup")
+        fi = self.open("demo/index.html?lang=fi#/signup")
+        self.assertEqual(fi.evaluate(ids), en.evaluate(ids))
+        self.assertEqual(fi.get_attribute("html", "lang"), "fi")
+        self.assertEqual(fi.text_content("[data-route=events]"), "Tapahtumat")
+        self.assertEqual(fi.text_content("label[for=su-name]"), "Koko nimi")
+        self.assertEqual(fi.text_content("#su-submit"), "Ilmoittaudu")
+        self.assertEqual(en.text_content("#su-submit"), "Sign up")
+        # Untranslated English texts left in the Finnish page (other than names and kbd keys).
+        left = fi.evaluate("""() => [...document.querySelectorAll('[data-i18n]')].filter((e) => !e.textContent.trim()).length""")
+        self.assertEqual(left, 0)
+        fi.click("#su-submit")
+        self.assertIn("sähköpostiosoite", fi.text_content("#su-message"))
+        self.assertEqual(self.errors, [])
+
+    def test_demo_follows_dark_mode(self):
+        lum = """() => { const m = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number);
+                         return (m[0] + m[1] + m[2]) / (3 * 255); }"""
+        page = self.open("demo/index.html#/signup")
+        self.assertGreater(page.evaluate(lum), 0.8)
+        page.emulate_media(color_scheme="dark")
+        self.assertLess(page.evaluate(lum), 0.2)
+        # The primary button keeps dark text on yellow; other text turns light.
+        self.assertEqual(page.evaluate("getComputedStyle(document.getElementById('su-submit')).color"), "rgb(5, 19, 29)")
+        self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('label[for=su-name]')).color"), "rgb(249, 250, 251)")
+        self.assertEqual(self.errors, [])
 
     def test_demo_opens_palikkashot_without_the_extension(self):
         origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.base))

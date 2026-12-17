@@ -11,6 +11,7 @@
 ##   make site-serve    — preview the built site under the GitHub Pages prefix /master-builder/
 ##   make site-recipes  — rewrite the committed docs recipes (site/shots/) after a big demo change
 ##   make shots R=docs/shots  — regenerate screenshots from recipes, headless
+##                             (ARGS="--schemes light,dark --langs en,fi" for variants; see README.md)
 ##   make shots-check R=docs/shots  — report screenshots that drifted from their recipes (ARGS=--update accepts)
 ##   make clean         — remove build artifacts
 

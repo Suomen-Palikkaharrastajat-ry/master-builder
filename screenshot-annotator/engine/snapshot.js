@@ -59,12 +59,36 @@
   // mounted in — so "default" means "what this tag looks like with no author CSS".
 
   let defaultsHost = null;
+  let defaultsScheme = "";
   const defaultsCache = new Map();
 
+  /** The page's colour scheme (`color-scheme` of <html>). Form controls look different in dark pages. */
+  function pageScheme() {
+    const de = document.documentElement;
+    return (de && getComputedStyle(de).colorScheme) || "normal";
+  }
+
+  /** Called once per snapshot: defaults follow the page's colour scheme, so a scheme change drops them.
+   * Otherwise every native control of a dark page differs from its (light) default, gets explicit borders
+   * inlined and loses its native look. */
+  let defaultsKey = "";
+  function syncDefaultsScheme() {
+    const scheme = pageScheme();
+    // "light dark" resolves by the preferred scheme, so that is part of the key too.
+    const key = `${scheme}|${!!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)}`;
+    if (key === defaultsKey) return;
+    defaultsCache.clear();
+    cleanupDefaults();
+    defaultsScheme = scheme;
+    defaultsKey = key;
+  }
+
   function defaultsRoot() {
+    const scheme = defaultsScheme || "normal";
     if (defaultsHost && defaultsHost.isConnected) return defaultsHost.shadowRoot;
     defaultsHost = document.createElement("palikkashot-defaults");
-    defaultsHost.style.cssText = "all:initial;position:absolute;left:-99999px;top:0;width:0;height:0;overflow:hidden;visibility:hidden";
+    defaultsHost.style.cssText = "all:initial;position:absolute;left:-99999px;top:0;width:0;height:0;overflow:hidden;visibility:hidden;" +
+      `color-scheme:${/^[a-z ]+$/.test(scheme) ? scheme : "normal"}`;
     const sr = defaultsHost.attachShadow({ mode: "open" });
     (document.documentElement || document).appendChild(defaultsHost);
     return sr;
@@ -222,6 +246,7 @@
    *          regions that cannot be cloned (cross-origin iframes, tainted canvases, plugins).
    */
   function snapshot(opts = {}) {
+    syncDefaultsScheme();
     const scene = new Scene();
     const docEl = document.documentElement;
     const body = document.body;
@@ -433,6 +458,8 @@
       "position:relative", `width:${scene.width}px`, `height:${scene.height}px`, "overflow:hidden",
       `background-color:${scene.background}`, "contain:paint", "isolation:isolate", "margin:0", "padding:0",
       "display:block", "text-align:left",
+      // Native controls are drawn for the page's colour scheme (defaults are computed with it, see defaultsRoot).
+      ...(defaultsScheme && defaultsScheme !== "normal" && /^[a-z ]+$/.test(defaultsScheme) ? [`color-scheme:${defaultsScheme}`] : []),
     ].join(";"));
     const htmlClone = cloneTree(docEl, null, null);
     if (htmlClone) root.appendChild(htmlClone);

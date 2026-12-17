@@ -20,6 +20,18 @@ recipe leaves out (recipe values win); with --style-override its appearance valu
 sizes, text background, inset shape and connector, border, scale, legend) win. Geometry, text, anchors,
 filters, privacy operations and redaction styles are never changed. An invalid style file exits 2 before
 any image is written.
+
+Variants: one recipe can regenerate several images, by colour scheme (light, dark: prefers-color-scheme is
+emulated) and language (the URL is rewritten per `variants.lang`, and the browser locale is set). A recipe
+lists them in `variants` (see variants.py); --schemes and --langs replace the recipe's lists, --no-variants
+renders only the default. Files are `name[.<lang>][.<scheme>].png`: `name.png`, `name.dark.png`, `name.fi.png`,
+`name.fi.dark.png` (no part for the default language or light). With --compare each variant is its own report
+row with its own baseline. More variants than --max-variants (default 8) is an error for that recipe; two
+recipes or variants writing the same file exit 2 before anything is rendered.
+
+--init-script FILE runs a JavaScript file in every page before its own scripts, with
+`globalThis.PALIKKASHOT_VARIANT = { scheme, lang }` set, for sites whose theme or language switch needs more
+than a recipe's declarative setup steps. It is a CLI option only: recipes are shared data and never carry code.
 """
 from __future__ import annotations
 
@@ -35,6 +47,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import drift  # noqa: E402
+import variants as V  # noqa: E402
 from extension_files import content_files  # noqa: E402  (tests/helpers.py imports it from here)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,6 +77,28 @@ FREEZE_SCRIPT = """(() => {
     .observe(document, { childList: true });
 })();"""
 
+# Declarative setup steps (variants.py validates them): storage keys before page scripts run, a class or
+# attribute on <html> as soon as it exists. Runner-owned code; a recipe only supplies the JSON data.
+SETUP_FN = """(steps) => {
+  if (window !== window.top) return;
+  for (const s of steps) {
+    try {
+      if ('localStorage' in s) localStorage.setItem(s.localStorage, s.value);
+      else if ('sessionStorage' in s) sessionStorage.setItem(s.sessionStorage, s.value);
+    } catch (_) { /* storage blocked */ }
+  }
+  const dom = () => {
+    const de = document.documentElement;
+    for (const s of steps) {
+      if ('htmlClass' in s) de.classList.add(s.htmlClass);
+      else if ('htmlAttr' in s) de.setAttribute(s.htmlAttr, s.value);
+    }
+  };
+  if (document.documentElement) dom();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); dom(); } })
+    .observe(document, { childList: true });
+}"""
+
 
 def find_recipes(paths: list[str]) -> list[Path]:
     out: list[Path] = []
@@ -80,9 +115,8 @@ def rebase(url: str, base: str | None) -> str:
     return urlunsplit((b.scheme, b.netloc, u.path, u.query, u.fragment))
 
 
-def output_path(recipe_path: Path, out_dir: Path | None, fmt: str) -> Path:
-    name = recipe_path.name.removesuffix(".recipe.json").removesuffix(".json") + f".{fmt}"
-    return (out_dir or recipe_path.parent) / name
+def output_path(recipe_path: Path, out_dir: Path | None, fmt: str, variant: V.Variant | None = None) -> Path:
+    return (out_dir or recipe_path.parent) / V.output_name(recipe_path, variant or V.Variant(), fmt)
 
 
 @dataclass
@@ -92,15 +126,71 @@ class Rendered:
     error: str | None = None
 
 
-def render_recipe(browser, path: Path, args: argparse.Namespace) -> Rendered:
-    """Load a recipe's page in a fresh context and render it to image bytes (PNG or SVG)."""
+@dataclass
+class Job:
+    """One image to render: a recipe in one variant (or a recipe that failed before rendering)."""
+    path: Path
+    image: Path
+    recipe: dict | None = None
+    variant: V.Variant | None = None
+    cfg: dict | None = None
+    error: str | None = None
+    labelled: bool = False   # show the variant in console lines and the report
+
+    def report_variant(self) -> dict | None:
+        return self.variant.as_dict() if self.variant and self.labelled else None
+
+
+def plan_jobs(paths: list[Path], args: argparse.Namespace) -> list[Job]:
+    """Every (recipe, variant) to render. Recipes that cannot be read or expanded become error jobs."""
+    out_dir = Path(args.out_dir) if args.out_dir else None
+    jobs: list[Job] = []
+    for path in paths:
+        try:
+            recipe = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(recipe, dict):
+                raise ValueError("not a JSON object")
+            cfg = V.config(recipe)
+            matrix = V.expand(recipe, args.schemes_list, args.langs_list, args.no_variants, args.max_variants)
+        except (OSError, ValueError) as err:
+            jobs.append(Job(path, output_path(path, out_dir, args.format), error=f"{err}"))
+            continue
+        labelled = V.has_variants(recipe) or len(matrix) > 1 or any(v.suffix for v in matrix)
+        if any(v.lang != v.default_lang for v in matrix):
+            n = V.name_only_anchors(recipe)
+            if n:
+                print(f"note: {path}: {n} anchor(s) have no test id or id and rely on text, which changes between "
+                      "languages; add data-testid attributes", file=sys.stderr)
+        for v in matrix:
+            jobs.append(Job(path, output_path(path, out_dir, args.format, v), recipe, v, cfg, labelled=labelled))
+    return jobs
+
+
+def render_recipe(browser, job: Job, args: argparse.Namespace) -> Rendered:
+    """Load a recipe's page in a fresh context (with the variant's colour scheme, locale and setup) and render it
+    to image bytes (PNG or SVG)."""
+    if job.error is not None:
+        return Rendered(error=job.error)
     ctx = None
     try:
-        recipe = json.loads(path.read_text(encoding="utf-8"))
+        recipe, variant, cfg = job.recipe, job.variant, job.cfg
+        url = rebase(V.lang_url(recipe["url"], cfg["lang"], variant.lang, variant.default_lang), args.base_url)
         vp = recipe.get("viewport") or {"w": 1280, "h": 800}
-        ctx = browser.new_context(viewport={"width": int(vp["w"]), "height": int(vp["h"])}, device_scale_factor=1,
-                                  reduced_motion="reduce")
+        ctx_opts = {"viewport": {"width": int(vp["w"]), "height": int(vp["h"])}, "device_scale_factor": 1,
+                    "reduced_motion": "reduce", "color_scheme": variant.scheme}
+        if variant.lang:
+            ctx_opts["locale"] = variant.lang
+        ctx = browser.new_context(**ctx_opts)
         ctx.add_init_script(FREEZE_SCRIPT)
+        steps = V.setup_steps(cfg, variant)
+        cookies = [{"name": s["cookie"], "value": s["value"], "url": url} for s in steps if "cookie" in s]
+        if cookies:
+            ctx.add_cookies(cookies)
+        if args.init_script_text is not None:
+            ctx.add_init_script(f"globalThis.PALIKKASHOT_VARIANT = Object.freeze({json.dumps({'scheme': variant.scheme, 'lang': variant.lang})});")
+            ctx.add_init_script(args.init_script_text)
+        if steps:
+            ctx.add_init_script(f"({SETUP_FN})({json.dumps(steps)});")
         page = ctx.new_page()
         if args.freeze_time:
             page.clock.set_fixed_time(args.freeze_time)
@@ -116,17 +206,20 @@ def render_recipe(browser, path: Path, args: argparse.Namespace) -> Rendered:
             route.fulfill(response=route.fetch(url=target, method="GET"))
 
         page.route(f"**{ASSET_PROXY}?*", fetch_asset)
-        page.goto(rebase(recipe["url"], args.base_url), wait_until="networkidle", timeout=args.timeout * 1000)
+        page.goto(url, wait_until="networkidle", timeout=args.timeout * 1000)
+        if steps:
+            page.evaluate(f"({SETUP_FN})", steps)  # again: page scripts may have reset <html> classes
         if args.wait_for:
             page.wait_for_selector(args.wait_for, timeout=args.timeout * 1000)
         page.evaluate("document.fonts.ready")
         for f in ENGINE:
             page.add_script_tag(path=str(ROOT / "engine" / f))
         result = page.evaluate(
-            """([recipe, format, proxy, style, styleMode]) => Palikkashot.recipe.run(recipe, { format, style, styleMode,
+            """([recipe, format, proxy, style, styleMode, lang, scheme]) => Palikkashot.recipe.run(recipe, {
+                 format, style, styleMode, lang, scheme,
                  fetcher: (u) => Palikkashot.snapshot.pageFetcher(`${location.origin}${proxy}?u=${encodeURIComponent(u)}`) })""",
             [recipe, args.format, ASSET_PROXY, getattr(args, "style_obj", None),
-             "override" if getattr(args, "style_override", False) else "complement"])
+             "override" if getattr(args, "style_override", False) else "complement", variant.lang, variant.scheme])
         data = (result["svg"].encode("utf-8") if args.format == "svg"
                 else base64.b64decode(result["dataUrl"].split(",", 1)[1]))
         return Rendered(data, list(result.get("warnings") or []))
@@ -137,39 +230,42 @@ def render_recipe(browser, path: Path, args: argparse.Namespace) -> Rendered:
             ctx.close()
 
 
-def run_plain(browser, recipes: list[Path], args: argparse.Namespace) -> int:
+def where(job: Job) -> str:
+    """A job in console messages: the recipe, plus the variant when it has several."""
+    v = job.report_variant()
+    return f"{job.path} [{v['label']}]" if v else str(job.path)
+
+
+def run_plain(browser, jobs: list[Job], args: argparse.Namespace) -> int:
     failures = 0
-    out_dir = Path(args.out_dir) if args.out_dir else None
-    for path in recipes:
-        r = render_recipe(browser, path, args)
+    for job in jobs:
+        r = render_recipe(browser, job, args)
         if r.error is not None:
             failures += 1
-            print(f"error: {path}: {r.error}", file=sys.stderr)
+            print(f"error: {where(job)}: {r.error}", file=sys.stderr)
             continue
-        out = output_path(path, out_dir, args.format)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(r.data)
+        job.image.parent.mkdir(parents=True, exist_ok=True)
+        job.image.write_bytes(r.data)
         for w in r.warnings:
-            print(f"warning: {path}: {w}", file=sys.stderr)
+            print(f"warning: {where(job)}: {w}", file=sys.stderr)
         if r.warnings and args.strict:
             failures += 1
-        print(f"{path} → {out}")
+        print(f"{where(job)} → {job.image}")
     return 1 if failures else 0
 
 
-def run_compare(browser, recipes: list[Path], args: argparse.Namespace, report_dir: Path) -> int:
-    out_dir = Path(args.out_dir) if args.out_dir else None
-    images = [output_path(p, out_dir, args.format) for p in recipes]
-    root = drift.common_root(images)
+def run_compare(browser, jobs: list[Job], args: argparse.Namespace, report_dir: Path) -> int:
+    root = drift.common_root([j.image for j in jobs])
     comparator = drift.Comparator(browser)
     results = []
     try:
-        for path, image in zip(recipes, images):
-            r = render_recipe(browser, path, args)
-            res = drift.check_one(comparator, recipe=path, image=image, actual=r.data, warnings=r.warnings,
-                                  error=r.error, args=args, report_dir=report_dir, root=root)
+        for job in jobs:
+            r = render_recipe(browser, job, args)
+            res = drift.check_one(comparator, recipe=job.path, image=job.image, actual=r.data, warnings=r.warnings,
+                                  error=r.error, args=args, report_dir=report_dir, root=root,
+                                  variant=job.report_variant())
             for w in res["warnings"]:
-                print(f"warning: {path}: {w}", file=sys.stderr)
+                print(f"warning: {where(job)}: {w}", file=sys.stderr)
             print(drift.console_line(res))
             results.append(res)
     finally:
@@ -220,6 +316,24 @@ def run(args: argparse.Namespace) -> int:
     if not recipes:
         print("no recipes found", file=sys.stderr)
         return 2 if compare else 1
+    try:
+        args.schemes_list = V.parse_cli_list(args.schemes, "scheme")
+        args.langs_list = V.parse_cli_list(args.langs, "lang")
+    except V.VariantError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    args.init_script_text = None
+    if args.init_script:
+        try:
+            args.init_script_text = Path(args.init_script).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as err:
+            print(f"error: --init-script: {err}", file=sys.stderr)
+            return 2
+    jobs = plan_jobs(recipes, args)
+    clash = V.collisions([j.image for j in jobs])
+    if clash:
+        print("error: several recipes or variants would write " + ", ".join(clash), file=sys.stderr)
+        return 2
     report_dir = Path(args.report_dir)
     if compare:
         try:
@@ -241,7 +355,7 @@ def run(args: argparse.Namespace) -> int:
             elif args.style_override:
                 print("error: --style-override needs --style", file=sys.stderr)
                 return 2
-            return run_compare(browser, recipes, args, report_dir) if compare else run_plain(browser, recipes, args)
+            return run_compare(browser, jobs, args, report_dir) if compare else run_plain(browser, jobs, args)
         finally:
             browser.close()
 
@@ -273,6 +387,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--style", metavar="FILE", help="team style file (JSON): fills what recipes leave out")
     ap.add_argument("--style-override", action="store_true",
                     help="with --style: the style's appearance values win over the recipes'")
+    v = ap.add_argument_group("variants")
+    v.add_argument("--schemes", metavar="LIST", help="colour schemes to render, e.g. light,dark (replaces the recipe's)")
+    v.add_argument("--langs", metavar="LIST", help="languages to render, e.g. en,fi (replaces the recipe's)")
+    v.add_argument("--no-variants", action="store_true", help="render only the default variant of each recipe")
+    v.add_argument("--max-variants", type=int, default=V.DEFAULT_MAX_VARIANTS, metavar="N",
+                   help=f"most images per recipe (default {V.DEFAULT_MAX_VARIANTS})")
+    v.add_argument("--init-script", metavar="FILE",
+                   help="JavaScript run in every page before its scripts (PALIKKASHOT_VARIANT = {scheme, lang})")
     g = ap.add_argument_group("drift check")
     g.add_argument("--compare", action="store_true", help="compare with the existing images instead of writing them")
     g.add_argument("--update", action="store_true", help="like --compare, but rewrite changed or missing images")

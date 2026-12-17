@@ -50,7 +50,7 @@ EXTENSION_ONLY = {"ui/main.js"}
 ABSOLUTE_URL = re.compile(r"""\b(?:href|src|action|srcset)\s*=\s*["']/(?!/)|url\(\s*["']?/(?!/)""")
 
 
-SHOT = re.compile(r"<!-- @shot ([\w-]+) \| ([^|]+?)(?: \| ([^|]+?))? -->")
+SHOT = re.compile(r"<!-- @shot ([\w.-]+) \| ([^|]+?)(?: \| ([^|]+?))? -->")  # names may hold variant parts: x.fi.dark
 SNIPPET = re.compile(r"<!-- @snippet ([\w.-]+) -->")
 TOOL = re.compile(r'\{ id: "(\w+)", key: "(\w)", label: "([^"]+)" \}')
 
