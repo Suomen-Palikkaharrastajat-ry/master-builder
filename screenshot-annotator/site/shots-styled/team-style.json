@@ -1,0 +1,18 @@
+{
+  "palikkashotStyle": 1,
+  "name": "Brickton club docs",
+  "colors": ["#237841", "#9FC3E9", "#FAC80A", "#C91A09", "#05131D", "#FFFFFF"],
+  "defaults": {
+    "color": "#237841",
+    "width": 3,
+    "callout": { "size": 24, "color": "#9FC3E9" },
+    "text": { "size": 16, "color": "#FFFFFF", "background": "#05131D" },
+    "highlight": { "color": "#FAC80A" },
+    "inset": { "zoom": 2, "shape": "circle", "connector": "line" }
+  },
+  "frame": { "style": "shadow", "scale": 1 },
+  "legend": true,
+  "presets": [
+    { "name": "Club handbook", "frame": { "w": 1024, "h": 640 }, "scale": 2, "frameStyle": "shadow", "legend": true, "filters": [] }
+  ]
+}

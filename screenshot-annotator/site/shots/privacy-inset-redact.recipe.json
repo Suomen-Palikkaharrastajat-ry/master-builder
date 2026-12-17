@@ -1,0 +1,111 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/members",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 340,
+    "y": 157,
+    "w": 808,
+    "h": 240,
+    "target": {
+      "tag": "article",
+      "id": "profile",
+      "testAttr": "data-testid",
+      "testId": "profile-card",
+      "name": "Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@example.or",
+      "css": "#profile"
+    },
+    "pad": 12,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": false,
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "redact",
+      "x": 578.046875,
+      "y": 254,
+      "w": 207.078125,
+      "h": 28,
+      "style": "pixelate",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-email",
+          "name": "aino.esimerkki@example.org",
+          "css": "#contact-email"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 256,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "inset",
+      "sx": 574.046875,
+      "sy": 250,
+      "sw": 215.078125,
+      "sh": 36,
+      "x": 466.5078125,
+      "y": 310,
+      "zoom": 2,
+      "shape": "rounded",
+      "connector": "cone",
+      "color": "#F2705E",
+      "width": 3,
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-email",
+          "name": "aino.esimerkki@example.org",
+          "css": "#contact-email"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 256,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    }
+  ]
+}

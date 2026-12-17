@@ -1,0 +1,114 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/members",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 340,
+    "y": 389,
+    "w": 808,
+    "h": 303.9375,
+    "target": {
+      "tag": "article",
+      "testAttr": "data-testid",
+      "testId": "member-list",
+      "name": "Active members 4 NameTownEmailSets Aino EsimerkkiBricktonaino.esimerkki@example.",
+      "css": "#main > section:nth-of-type(1) > article:nth-of-type(2)"
+    },
+    "pad": 12,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": false,
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "inset",
+      "sx": 504.0625,
+      "sy": 420.6484375,
+      "sw": 32,
+      "sh": 32,
+      "x": 560.0625,
+      "y": 389,
+      "zoom": 3,
+      "shape": "circle",
+      "connector": "line",
+      "color": "#F2705E",
+      "width": 3,
+      "anchor": {
+        "target": {
+          "tag": "span",
+          "name": "4",
+          "css": "#main > section:nth-of-type(1) > article:nth-of-type(2) > h2 > span"
+        },
+        "ref": {
+          "x": 508.0625,
+          "y": 428.25,
+          "w": 24,
+          "h": 16.796875
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "inset",
+      "sx": 381,
+      "sy": 581.5,
+      "sw": 32,
+      "sh": 32,
+      "x": 437,
+      "y": 549.5,
+      "zoom": 3,
+      "shape": "rounded",
+      "connector": "cone",
+      "color": "#F2705E",
+      "width": 3,
+      "anchor": {
+        "target": {
+          "tag": "img",
+          "role": "img",
+          "css": "#main > section:nth-of-type(1) > article:nth-of-type(2) > div > table > tbody > tr:nth-of-type(3) > td:nth-of-type(1) > img"
+        },
+        "ref": {
+          "x": 385,
+          "y": 585.5,
+          "w": 24,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    }
+  ]
+}

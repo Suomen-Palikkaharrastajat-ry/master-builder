@@ -121,6 +121,15 @@
   function reanchor(a, rect) {
     if (!a.anchor || !a.anchor.ref) return a;
     const ref = a.anchor.ref;
+    if (a.type === "inset" && a.anchor.mode === "wrap") {
+      // The source wraps the element; the bubble keeps its offset from the source's top-left corner.
+      const left = a.sx - ref.x, top = a.sy - ref.y;
+      const right = (a.sx + a.sw) - (ref.x + ref.w), bottom = (a.sy + a.sh) - (ref.y + ref.h);
+      const sx = rect.x + left, sy = rect.y + top;
+      let sw = Math.max(8, rect.w + right - left), sh = Math.max(8, rect.h + bottom - top);
+      if (a.shape === "circle") sw = sh = Math.max(sw, sh);
+      return { ...a, sx, sy, sw, sh, x: a.x + (sx - a.sx), y: a.y + (sy - a.sy), anchor: { ...a.anchor, ref: rect } };
+    }
     if (a.anchor.mode === "wrap" && isBoxType(a)) {
       const left = a.x - ref.x, top = a.y - ref.y;
       const right = (a.x + a.w) - (ref.x + ref.w), bottom = (a.y + a.h) - (ref.y + ref.h);
@@ -134,5 +143,60 @@
     return { ...moved, anchor: { ...a.anchor, ref: rect } };
   }
 
-  PS.anchor = { describe, resolve, attach, reanchor, docRect, accessibleName, implicitRole, cssPath };
+  const CLEAR_MARGIN = 4; // px kept free between a frame and a neighbour (text ink can overhang its box)
+
+  /**
+   * Padding around `el` that never reaches into a neighbour: per side, the requested `pad`, reduced to the
+   * gap to the nearest visible element on that side (minus CLEAR_MARGIN). Neighbours are elements in
+   * `opts.root` (default: the document body) that are neither ancestors nor descendants of `el`; elements in
+   * `opts.skip` (and their subtrees), invisible and empty boxes, and boxes that overlap `el` itself are
+   * ignored. Uses client rects only, so it works on the live page and on the stage's clone alike.
+   * Returns { top, right, bottom, left }.
+   */
+  function clearPad(el, pad, opts = {}) {
+    const out = { top: pad, right: pad, bottom: pad, left: pad };
+    if (!(pad > 0)) return { top: 0, right: 0, bottom: 0, left: 0 };
+    const root = opts.root || el.ownerDocument.body;
+    const skip = (opts.skip || []).filter(Boolean);
+    const win = el.ownerDocument.defaultView;
+    const t = el.getBoundingClientRect();
+    const r = { x: t.left, y: t.top, w: t.width, h: t.height };
+    const boxes = [];
+    for (const other of root.querySelectorAll("*")) {
+      if (other === el || other.contains(el) || el.contains(other)) continue;
+      if (other.id === "palikkashot-host" || skip.some((s) => s === other || s.contains(other))) continue;
+      const b = other.getBoundingClientRect();
+      if (b.width < 1 || b.height < 1) continue;
+      const cs = win.getComputedStyle(other);
+      if (cs.visibility === "hidden" || cs.visibility === "collapse" || Number(cs.opacity) === 0) continue;
+      boxes.push({ x: b.left, y: b.top, w: b.width, h: b.height });
+    }
+    const gap = (g) => Math.max(0, Math.floor(g - CLEAR_MARGIN));
+    // Two passes: a shrink on one side can free up a diagonal neighbour on another.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of boxes) {
+        const e = { x: r.x - out.left, y: r.y - out.top, w: r.w + out.left + out.right, h: r.h + out.top + out.bottom };
+        if (!PS.rectsIntersect(b, e) || PS.rectsIntersect(b, r)) continue;
+        const above = b.y + b.h <= r.y + 0.5, below = b.y >= r.y + r.h - 0.5;
+        const leftOf = b.x + b.w <= r.x + 0.5, rightOf = b.x >= r.x + r.w - 0.5;
+        const vGap = above ? r.y - (b.y + b.h) : below ? b.y - (r.y + r.h) : null;
+        const hGap = leftOf ? r.x - (b.x + b.w) : rightOf ? b.x - (r.x + r.w) : null;
+        // Diagonal neighbours: shrink whichever side loses less.
+        const useV = vGap !== null && (hGap === null || vGap >= hGap);
+        if (useV) {
+          if (above) out.top = Math.min(out.top, gap(vGap)); else out.bottom = Math.min(out.bottom, gap(vGap));
+        } else if (hGap !== null) {
+          if (leftOf) out.left = Math.min(out.left, gap(hGap)); else out.right = Math.min(out.right, gap(hGap));
+        }
+      }
+    }
+    return out;
+  }
+
+  /** `rect` grown by per-side padding ({ top, right, bottom, left }). */
+  function padSides(rect, p) {
+    return { x: rect.x - p.left, y: rect.y - p.top, w: rect.w + p.left + p.right, h: rect.h + p.top + p.bottom };
+  }
+
+  PS.anchor = { describe, resolve, attach, reanchor, docRect, accessibleName, implicitRole, cssPath, clearPad, padSides };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

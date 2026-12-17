@@ -23,7 +23,8 @@
       "name": "Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@example.or",
       "css": "#profile"
     },
-    "pad": 12
+    "pad": 12,
+    "padMode": "clear"
   },
   "scale": 1,
   "frameStyle": {

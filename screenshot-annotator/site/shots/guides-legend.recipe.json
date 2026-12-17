@@ -11,10 +11,10 @@
     "y": 0
   },
   "frame": {
-    "x": 296,
-    "y": 113,
-    "w": 688,
-    "h": 1029,
+    "x": 340,
+    "y": 157,
+    "w": 644,
+    "h": 985,
     "target": {
       "tag": "form",
       "id": "signup-form",
@@ -23,7 +23,8 @@
       "name": "Event Brick Days 2026 (14 March) Build night (2 April) Parts swap meet (19 April",
       "css": "#signup-form"
     },
-    "pad": 56
+    "pad": 56,
+    "padMode": "clear"
   },
   "scale": 1,
   "frameStyle": {
@@ -57,9 +58,9 @@
       "type": "callout",
       "cx": 937.2753254019487,
       "cy": 252,
+      "number": 1,
       "r": 26,
       "color": "#FAC80A",
-      "number": 1,
       "label": "Choose the event",
       "anchor": {
         "target": {
@@ -83,9 +84,9 @@
       "type": "callout",
       "cx": 937.2753254019487,
       "cy": 340,
+      "number": 2,
       "r": 26,
       "color": "#FAC80A",
-      "number": 2,
       "label": "Your full name",
       "anchor": {
         "target": {
@@ -109,9 +110,9 @@
       "type": "callout",
       "cx": 937.2753254019487,
       "cy": 428,
+      "number": 3,
       "r": 26,
       "color": "#FAC80A",
-      "number": 3,
       "label": "Where the confirmation goes",
       "anchor": {
         "target": {
@@ -135,9 +136,9 @@
       "type": "callout",
       "cx": 373,
       "cy": 1021,
+      "number": 4,
       "r": 26,
       "color": "#FAC80A",
-      "number": 4,
       "label": "Send the sign-up",
       "anchor": {
         "target": {

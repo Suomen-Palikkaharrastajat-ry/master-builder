@@ -15,6 +15,10 @@
   const SNAP = 8;
   const WRAP_PAD = 6;
   const SETTINGS_KEY = "settings";
+  const PRESETS_KEY = "presets";
+  const MAX_SETUPS = 20;
+  const INSET_PREVIEW_DELAY = 120;
+  const INSET_CACHE_MAX = 24;
   const INTERRUPTED_KEY = "guide:interrupted";
   const SLOW_SNAPSHOT_MS = 1500;
   const recipeKey = () => `recipe:${location.origin}${location.pathname}`;
@@ -28,6 +32,7 @@
     { id: "callout", key: "n", label: "Numbered step" },
     { id: "highlight", key: "h", label: "Highlighter" },
     { id: "spotlight", key: "l", label: "Spotlight (dim the rest)" },
+    { id: "inset", key: "m", label: "Zoom-in inset (magnifier)" },
     { id: "redact", key: "x", label: "Redact area" },
     { id: "anonymize", key: "p", label: "Anonymize: click text to swap in fake data" },
     { id: "keep", key: "k", label: "Keep detail: exempt from Simplify" },
@@ -35,7 +40,7 @@
     { id: "edit", key: "e", label: "Edit text" },
     { id: "frame", key: "c", label: "Frame (what gets exported)" },
   ];
-  const DRAW_TOOLS = new Set(["rect", "ellipse", "arrow", "highlight", "spotlight", "redact"]);
+  const DRAW_TOOLS = new Set(["rect", "ellipse", "arrow", "highlight", "spotlight", "redact", "inset"]);
   const PICK_TOOLS = new Set(["anonymize", "keep", "hide", "edit"]);
   const PICK_COLORS = { anonymize: "#AC78BA", keep: "#237841", hide: "#C91A09", edit: "#3B82F6", wrap: "#FAC80A", frame: "#FAC80A" };
   const SIZE_PRESETS = [[1280, 800], [1024, 640], [800, 600], [800, 450], [600, 400]];
@@ -62,6 +67,20 @@
       this.width = 3;
       this.redactStyle = "solid";
       this.textBg = "#05131D";
+      this.textSize = 18;
+      this.textColor = null;    // team style: text label colour (else the current colour)
+      this.calloutColor = null; // team style: callout colour (else the current colour)
+      this.highlightColor = null;
+      this.insetZoom = 2;
+      this.insetShape = "rounded";
+      this.insetConnector = "cone";
+      this.teamStyle = null;    // validated style.js style (Colour & stroke ▸ Team style)
+      this.palette = null;      // team palette (else PS.COLORS)
+      this.presets = [];        // the user's own setups
+      this.framePad = 16;       // padding for Ctrl/⌘+click framing (setups may change it)
+      this._insetCache = new Map();  // preview key → { url } (blob URLs of inset previews)
+      this._insetLast = new Map();   // inset id → { url, privacy } of the last preview (see _insetPreviews)
+      this._insetQueue = new Map();
       this.selected = null;     // annotation id
       this.drag = null;         // current gesture
       this.hover = null;        // { rect, color } for pick hint
@@ -95,9 +114,15 @@
     async open() {
       const settings = (await PS.platform.storage.get(SETTINGS_KEY)) || {};
       Object.assign(this, pickSettings(settings));
+      if (settings.style) {
+        const { style } = PS.style.validate(settings.style);
+        if (style) { this.teamStyle = style; this.palette = style.colors || null; }
+      }
+      this.presets = await this._loadSetups();
       this.state.scale = settings.scale || 1;
       this.saveAs = settings.saveAs !== false;
       this.state.frameStyle = settings.frameStyle || null;
+      if (this.teamStyle && this.teamStyle.legend !== undefined) this.state.legend = this.teamStyle.legend;
       this.state.salt = settings.salt || randomSalt();
       if (!settings.salt) PS.platform.storage.set(SETTINGS_KEY, { ...settings, salt: this.state.salt });
 
@@ -138,6 +163,10 @@
       const base = this._baseDoc || this._doc;
       if (base.state.annotations.length || base.state.ops.length || base.state.filters.length) this._persist(true, base);
       this._unbindEvents();
+      clearTimeout(this._insetTimer);
+      for (const v of this._insetCache.values()) if (v.url) URL.revokeObjectURL(v.url);
+      this._insetCache.clear();
+      this._insetLast.clear();
       if (this.host) this.host.remove();
       PS.snapshot.cleanupDefaults();
       this.host = null;
@@ -188,6 +217,7 @@
           <div class="ps-stepbar" hidden></div>
           <div class="ps-guide" hidden></div>
           <div class="ps-pill" hidden></div>
+          <div class="ps-dialog" hidden role="dialog" aria-modal="true" aria-label="Paste team style"></div>
         </div>`;
       document.documentElement.appendChild(host);
       this.host = host;
@@ -206,6 +236,7 @@
       this.helpEl = $(".ps-help");
       this.pillEl = $(".ps-pill");
       this.stepbarEl = $(".ps-stepbar");
+      this.dialogEl = $(".ps-dialog");
       this.guidePanel = new PS.GuidePanel(this, $(".ps-guide"));
       this._mountScene(this.scene);
       this._buildDock();
@@ -220,7 +251,7 @@
       this.dockEl.innerHTML = [
         `<span class="ps-btn ps-grip" data-grip title="Drag to move">${ic("grip")}</span>`,
         `<span class="ps-sep"></span>`,
-        ...["select", "rect", "ellipse", "arrow", "text", "callout", "highlight", "spotlight"].map(toolBtn),
+        ...["select", "rect", "ellipse", "arrow", "text", "callout", "highlight", "spotlight", "inset"].map(toolBtn),
         `<span class="ps-sep"></span>`,
         menuBtn("style", `<span class="ps-dot"></span>`, "Colour & stroke"),
         `<span class="ps-sep"></span>`,
@@ -233,6 +264,7 @@
         btn("undo", "undo", "Undo (Ctrl+Z)"), btn("redo", "redo", "Redo (Ctrl+Shift+Z)"),
         `<span class="ps-sep"></span>`,
         toolBtn("frame"), menuBtn("size", `<span data-size-label>1×</span>`, "Frame size, scale and border"),
+        menuBtn("presets", ic("presets"), "Setups: one-click frame, scale, border and filters (Q)"),
         `<span class="ps-sep"></span>`,
         `<button class="ps-btn ps-primary" data-action="copy" title="Copy image (Ctrl+C)" aria-label="Copy image">${ic("copy")}<span>Copy</span></button>`,
         menuBtn("save", ic("save"), "Save PNG / SVG / recipe"),
@@ -364,9 +396,83 @@
     }
 
     _renderAnnotations() {
-      this.annEl.innerHTML = A().toSvgMarkup(this._visibleAnnotations(), {
-        mode: "stage", bounds: { x: 0, y: 0, w: this.scene.width, h: this.scene.height },
+      const list = this._visibleAnnotations();
+      this.annEl.innerHTML = A().toSvgMarkup(list, {
+        mode: "stage", bounds: { x: 0, y: 0, w: this.scene.width, h: this.scene.height }, insetImages: this._insetPreviews(list),
       });
+    }
+
+    // ── Inset previews: the export pipeline (redactions burned in), rendered off the main path ──
+
+    _insetPreviews(list) {
+      const out = {};
+      const insets = list.filter((a) => a.type === "inset").slice(0, PS.render.MAX_INSETS);
+      if (!insets.length) return out;
+      const redactions = list.filter((a) => a.type === "redact");
+      if (!this._doc.uid) this._doc.uid = PS.uid("doc");
+      const dom = JSON.stringify([this._doc.uid, this.state.ops, this.state.filters, this.state.keep, this.state.options, this.state.salt]);
+      for (const a of insets) {
+        const src = A().sourceRect(a);
+        const touching = redactions.filter((r) => PS.rectsIntersect(r, src)).map((r) => [r.x, r.y, r.w, r.h, r.style]);
+        const key = JSON.stringify([src, a.zoom, dom, touching]);
+        // Privacy key: a stale preview may only stand in while the redactions over the source and the
+        // DOM operations (anonymize, hide, filters) are unchanged — never flash unredacted pixels.
+        const privacy = JSON.stringify([dom, touching]);
+        const hit = this._insetCache.get(key);
+        if (hit && hit.url) {
+          out[a.id] = hit.url;
+          this._insetLast.set(a.id, { url: hit.url, privacy });
+          continue;
+        }
+        if (!hit) {
+          this._insetCache.set(key, { url: null });
+          this._insetQueue.set(key, { a, redactions, dom });
+          clearTimeout(this._insetTimer);
+          this._insetTimer = setTimeout(() => { void this._flushInsets(); }, INSET_PREVIEW_DELAY);
+        }
+        const last = this._insetLast.get(a.id);
+        if (last && last.privacy === privacy) out[a.id] = last.url;
+      }
+      return out;
+    }
+
+    async _flushInsets() {
+      const jobs = [...this._insetQueue.entries()];
+      this._insetQueue.clear();
+      if (!jobs.length) return;
+      await this.assetsReady;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (const [key, job] of jobs) {
+        if (!this.host) return;
+        try {
+          if (!this._insetXml || this._insetXml.dom !== job.dom || this._insetXml.root !== this.displayRoot) {
+            this._insetXml = { dom: job.dom, root: this.displayRoot, xml: PS.render.prepareXml(this.displayRoot, this.assets) };
+          }
+          const canvas = await PS.render.renderRegion(this.scene, {
+            xml: this._insetXml.xml, region: A().sourceRect(job.a), scale: PS.render.insetScale(job.a, dpr),
+            redactions: job.redactions, fontCss: this.scene.fontCss,
+          });
+          const blob = await PS.render.canvasToBlob(canvas);
+          if (!this.host) return;
+          this._insetCache.set(key, { url: URL.createObjectURL(blob) });
+        } catch (err) {
+          console.warn("[Palikkashot] inset preview failed", err);
+          this._insetCache.set(key, { url: null, failed: true });
+        }
+      }
+      this._evictInsets();
+      if (this.host) this._renderAnnotations();
+    }
+
+    _evictInsets() {
+      if (this._insetCache.size <= INSET_CACHE_MAX) return;
+      const shown = new Set(Array.from(this._insetLast.values(), (l) => l.url));
+      for (const [key, v] of this._insetCache) {
+        if (this._insetCache.size <= INSET_CACHE_MAX) break;
+        if (v.url && shown.has(v.url)) continue;
+        if (v.url) URL.revokeObjectURL(v.url);
+        this._insetCache.delete(key);
+      }
     }
 
     _renderOverlay() {
@@ -405,6 +511,10 @@
       if (sel) {
         const b = A().bbox(sel);
         s += `<rect x="${b.x - 4}" y="${b.y - 4}" width="${b.w + 8}" height="${b.h + 8}" fill="none" stroke="#3B82F6" stroke-width="1" stroke-dasharray="4 3"/>`;
+        if (sel.type === "inset") {
+          const src = A().sourceRect(sel);
+          s += `<rect x="${src.x - 3}" y="${src.y - 3}" width="${src.w + 6}" height="${src.h + 6}" fill="none" stroke="#3B82F6" stroke-width="1" stroke-dasharray="4 3"/>`;
+        }
         for (const hd of A().handles(sel)) s += handleMarkup(hd.x, hd.y);
         if (sel.type === "callout" && sel.label && !(this.editing && this.editing.field === "label")) {
           // Stage-only chip: the label goes to the legend, not onto the image.
@@ -426,6 +536,7 @@
         callout: "Click to place the next number · drag to size it",
         highlight: "Drag over text to highlight · Ctrl/⌘+click an element",
         spotlight: "Drag the area to keep bright · Ctrl/⌘+click an element",
+        inset: `Drag over a small area to magnify it (${this.insetZoom}×) · Ctrl/⌘+click an element · Shift = square · +/− zoom`,
         redact: `Drag to redact (${this.redactStyle}) · Ctrl/⌘+click an element`,
         anonymize: "Click text or a field to swap in realistic fake data · Shift = parent",
         keep: "Click an element to keep it detailed when simplifying · Shift = parent",
@@ -508,7 +619,8 @@
     /** Freehand annotations anchor (pin) to the deepest element under their key point. */
     _autoAnchor(a) {
       const b = A().bbox(a);
-      const key = a.type === "arrow" ? { x: a.x2, y: a.y2 } : a.type === "callout" ? { x: a.cx, y: a.cy } : { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+      const key = a.type === "arrow" ? { x: a.x2, y: a.y2 } : a.type === "callout" ? { x: a.cx, y: a.cy }
+        : a.type === "inset" ? { x: a.sx + a.sw / 2, y: a.sy + a.sh / 2 } : { x: b.x + b.w / 2, y: b.y + b.h / 2 };
       const c = this.canvasEl.getBoundingClientRect();
       const el = this._elementAt(key.x + c.left, key.y + c.top);
       if (!el) return a;
@@ -532,6 +644,16 @@
       this._on(this.dockEl, "click", (e) => this._onDockClick(e));
       this._on(this.dockEl, "pointerdown", (e) => this._onGrip(e));
       this._on(this.menuEl, "click", (e) => this._onMenuClick(e));
+      this._on(this.menuEl, "keydown", (e) => this._onMenuKeyDown(e));
+      for (const type of ["keyup", "keypress"]) {
+        this._on(this.menuEl, type, (e) => { if (e.target.dataset && e.target.dataset.psInput !== undefined) e.stopPropagation(); });
+        this._on(this.dialogEl, type, (e) => e.stopPropagation());
+      }
+      this._on(this.dialogEl, "click", (e) => this._onDialogClick(e));
+      this._on(this.dialogEl, "keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") { e.preventDefault(); this._closeDialog(); }
+      });
       this._on(this.toastEl, "click", (e) => this._onToastClick(e));
       this._on(this.pillEl, "click", (e) => this._onPillClick(e));
       this._on(this.stepbarEl, "click", (e) => this._onStepBarClick(e));
@@ -573,7 +695,7 @@
         if (handle) { this.drag = { kind: "resize", start: p, orig: sel, handle: handle.id }; return; }
         const hit = this._annotationAt(p);
         this.selected = hit ? hit.id : null;
-        if (hit) this.drag = { kind: "move", start: p, orig: hit };
+        if (hit) this.drag = { kind: "move", start: p, orig: hit, part: A().hitPart(hit, p.x, p.y) };
         this._renderAll();
         return;
       }
@@ -614,7 +736,12 @@
       }
       if (d.kind === "draw") { this._updateDraw(p, e); return; }
       const dx = p.x - d.start.x, dy = p.y - d.start.y;
-      if (d.kind === "move") { d.preview = A().translate(d.orig, dx, dy); this._renderAnnotationsAndOverlay(d.preview); return; }
+      if (d.kind === "move") {
+        // An inset's bubble moves alone; its source outline moves the pair.
+        d.preview = d.part === "bubble" ? A().moveBubble(d.orig, dx, dy) : A().translate(d.orig, dx, dy);
+        this._renderAnnotationsAndOverlay(d.preview);
+        return;
+      }
       if (d.kind === "resize") { d.preview = A().resize(d.orig, d.handle, dx, dy); this._renderAnnotationsAndOverlay(d.preview); return; }
       if (d.kind === "frame-new") { d.frame = clampFrame(PS.normRect(d.start.x, d.start.y, p.x, p.y), this.scene); this._previewFrame(d.frame); return; }
       if (d.kind === "frame-move") { d.frame = clampFrame({ ...d.orig, x: d.orig.x + dx, y: d.orig.y + dy }, this.scene, true); this._previewFrame(d.frame); return; }
@@ -650,11 +777,9 @@
       const id = d.preview ? d.preview.id : PS.uid("ann");
       d.preview = {
         id,
-        ...A().fromDrag(this.tool, d.start.x, d.start.y, end.x, end.y, {
-          color: this.color, width: this.width, square: e.shiftKey, redactStyle: this.redactStyle,
-          number: this._nextNumber(), calloutSize: this.lastCalloutSize, highlightColor: this.color,
-        }),
+        ...A().fromDrag(this.tool, d.start.x, d.start.y, end.x, end.y, this._drawOpts({ square: e.shiftKey })),
       };
+      if (d.preview.type === "inset") d.fits = this._placeInset(d.preview);
       this._renderAnnotations();
       this._renderOverlay();
     }
@@ -673,6 +798,8 @@
         const a = d.preview;
         this.hover = null;
         if (A().isTrivial(a)) { this._renderAll(); return; }
+        if (a.type === "inset" && !this._insetAllowed()) { this._renderAll(); return; }
+        if (a.type === "inset" && d.fits === false) this.toast("No room for the bubble inside the frame: drag it where it fits.", "info", 3000);
         if (a.type === "callout") this.lastCalloutSize = a.r;
         const anchored = this._autoAnchor(a);
         this.commit(`Add ${a.type}`, (s) => { s.annotations.push(anchored); });
@@ -704,9 +831,19 @@
       else if (hit && hit.type === "callout") this._editLabel(hit);
     }
 
-    /** Change the selected callout's number (+1 / −1). Guide steps number themselves. */
+    /** Change the selected callout's number, or the selected inset's zoom (+1 / −1). */
     _bumpNumber(delta) {
       const sel = this._selectedAnnotation();
+      if (sel && sel.type === "inset") {
+        const zoom = A().stepZoom(sel.zoom, delta);
+        this.insetZoom = zoom;
+        this.commit("Zoom", (s) => {
+          const a = s.annotations.find((x) => x.id === sel.id);
+          if (a) a.zoom = zoom;
+        });
+        this._saveSettings();
+        return;
+      }
       if (!sel || sel.type !== "callout") return;
       if (this._doc.isStep) { this.toast("Callout numbers follow the step order in a guide.", "info", 2500); return; }
       if (typeof sel.number !== "number") return;
@@ -762,6 +899,31 @@
 
     // ── Element actions ────────────────────────────────────────────────────
 
+    /** Options for annotations.fromDrag from the current tool settings (and team style). */
+    _drawOpts(extra = {}) {
+      return {
+        color: this.tool === "callout" ? (this.calloutColor || this.color) : this.tool === "text" ? (this.textColor || this.color) : this.color,
+        width: this.width, redactStyle: this.redactStyle, number: this._nextNumber(), calloutSize: this.lastCalloutSize,
+        highlightColor: this.highlightColor || this.color, textSize: this.textSize, textBg: this.textBg,
+        insetZoom: this.insetZoom, insetShape: this.insetShape, insetConnector: this.insetConnector, ...extra,
+      };
+    }
+
+    /** Put a new inset's bubble next to its source, inside the frame. Returns whether it fits. */
+    _placeInset(a) {
+      const others = this.state.annotations.filter((x) => x.type === "inset" && x.id !== a.id).map((x) => A().bubbleRect(x));
+      const pos = A().placeBubble(A().sourceRect(a), a.zoom, this._frame(), others);
+      a.x = pos.x;
+      a.y = pos.y;
+      return pos.fits;
+    }
+
+    _insetAllowed() {
+      if (this.state.annotations.filter((a) => a.type === "inset").length < PS.render.MAX_INSETS) return true;
+      this.toast(`At most ${PS.render.MAX_INSETS} insets per shot.`, "info", 2500);
+      return false;
+    }
+
     _wrapElement(e) {
       const el = this._elementAt(e.clientX, e.clientY, e.shiftKey ? 1 : 0);
       if (!el) return;
@@ -769,9 +931,15 @@
       const tool = this.tool;
       const id = PS.uid("ann");
       let a;
-      if (tool === "callout") {
+      if (tool === "inset") {
+        if (!this._insetAllowed()) return;
+        const box = PS.padRect(r, 4);
+        a = { id, ...A().fromDrag("inset", box.x, box.y, box.x + box.w, box.y + box.h, this._drawOpts()) };
+        if (!this._placeInset(a)) this.toast("No room for the bubble inside the frame: drag it where it fits.", "info", 3000);
+        a = this._anchorFor(a, el, "wrap");
+      } else if (tool === "callout") {
         const size = this.lastCalloutSize || 28;
-        a = { id, type: "callout", cx: r.x, cy: r.y, r: size, color: this.color, number: this._nextNumber() };
+        a = { id, type: "callout", cx: r.x, cy: r.y, r: size, color: this.calloutColor || this.color, number: this._nextNumber() };
         a = this._anchorFor(a, el, "pin");
       } else if (tool === "arrow") {
         const fromLeft = r.x > 120;
@@ -794,13 +962,16 @@
     _frameElement(e) {
       const el = this._elementAt(e.clientX, e.clientY, e.shiftKey ? 1 : 0);
       if (!el) return;
-      const pad = 16;
-      const r = clampFrame(PS.padRect(this._rectOf(el), pad), this.scene);
+      const pad = this.framePad;
+      // Padding never reaches into neighbouring elements (no slivers of a heading above).
+      const sides = PS.anchor.clearPad(el, pad, { root: this.displayRoot });
+      const r = clampFrame(PS.anchor.padSides(this._rectOf(el), sides), this.scene);
       const live = this.scene.orig(el.dataset.psId);
       this.commit("Frame element", (s) => {
         s.frame = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) };
         if (live) s.frame.target = PS.anchor.describe(live);
         s.frame.pad = pad;
+        s.frame.padMode = "clear";
       });
     }
 
@@ -850,7 +1021,7 @@
     // ── Text annotations ───────────────────────────────────────────────────
 
     _startText(p) {
-      const a = { id: PS.uid("ann"), type: "text", x: p.x, y: p.y - 10, text: "", color: this.color, size: 18, bg: this.textBg };
+      const a = { id: PS.uid("ann"), type: "text", x: p.x, y: p.y - 10, text: "", color: this.textColor || this.color, size: this.textSize || 18, bg: this.textBg };
       this._editText(a, true);
     }
 
@@ -946,8 +1117,15 @@
         e.stopImmediatePropagation();
         return;
       }
+      if (!this.dialogEl.hidden) {
+        if (key === "Escape") { e.preventDefault(); this._closeDialog(); }
+        e.stopImmediatePropagation();
+        return;
+      }
       let handled = true;
-      if (key === "Escape") {
+      if (!mod && !this.menuEl.hidden && this._menuKey(e, key)) {
+        // handled by the open menu
+      } else if (key === "Escape") {
         if (!this.helpEl.hidden) this.helpEl.hidden = true;
         else if (!this.menuEl.hidden) this._closeMenu();
         else if (this.drag) { this.drag = null; this._renderAll(); }
@@ -968,6 +1146,7 @@
         if (sel && sel.type === "text") this._editText(sel, false);
         else if (sel && sel.type === "callout") this._editLabel(sel);
       } else if ((key === "+" || key === "=" || key === "-") && this.selected) this._bumpNumber(key === "-" ? -1 : 1);
+      else if (key === "q") this._toggleMenu("presets", this.dockEl.querySelector("[data-menu=presets]"));
       else if (key === "Control" || key === "Meta" || key === "Shift" || key === "Alt") handled = false;
       else {
         const tool = TOOLS.find((t) => t.key === key);
@@ -1046,6 +1225,9 @@
         PS.platform.storage.set(SETTINGS_KEY, {
           ...(cur || {}), tool: this.tool, color: this.color, width: this.width, redactStyle: this.redactStyle,
           textBg: this.textBg, scale: this.state.scale, frameStyle: this.state.frameStyle, dockPos: this.dockPos || null, saveAs: this.saveAs,
+          insetZoom: this.insetZoom, insetShape: this.insetShape, insetConnector: this.insetConnector, textSize: this.textSize,
+          textColor: this.textColor, calloutColor: this.calloutColor, highlightColor: this.highlightColor,
+          calloutSize: this.lastCalloutSize || null, style: this.teamStyle,
         });
       });
     }
@@ -1106,6 +1288,7 @@
 
     _closeMenu() {
       if (this.menuEl) this.menuEl.hidden = true;
+      this._namingSetup = false;
     }
 
     _menuMarkup(name) {
@@ -1114,7 +1297,8 @@
         `${checked !== undefined ? ` aria-checked="${checked}"` : ""}>` +
         `${checked !== undefined ? '<span class="ps-check"></span>' : ""}<span>${label}${small ? `<small>${small}</small>` : ""}</span></button>`;
       if (name === "style") {
-        const sw = PS.COLORS.map((c) => `<button class="ps-swatch" data-color="${c.hex}" title="${c.label}" aria-label="${c.label}" aria-pressed="${c.hex === this.color}" style="background:${c.hex}"></button>`).join("");
+        const palette = this.palette ? this.palette.map((hex) => ({ hex, label: hex })) : PS.COLORS;
+        const sw = palette.map((c) => `<button class="ps-swatch" data-color="${c.hex}" title="${c.label}" aria-label="${c.label}" aria-pressed="${c.hex === this.color}" style="background:${c.hex}"></button>`).join("");
         const widths = [2, 3, 5, 8].map((w) => `<button class="ps-chip" data-width="${w}" aria-pressed="${w === this.width}">${w}px</button>`).join("");
         const bgs = [["#05131D", "Dark label"], ["#FFFFFF", "Light label"], ["", "No background"]]
           .map(([c, l]) => `<button class="ps-chip" data-textbg="${c}" aria-pressed="${(this.textBg || "") === c}">${l}</button>`).join("");
@@ -1124,7 +1308,38 @@
             `<button class="ps-chip" data-callout-num="1" aria-label="Higher number">+</button></div>` +
             item(`data-callout-label="1"`, "Label…", "Shown in the legend · double-click a callout")
           : "";
-        return `<h4>Colour</h4><div class="ps-swatches">${sw}</div><h4>Stroke</h4><div class="ps-row">${widths}</div><h4>Text labels</h4><div class="ps-row">${bgs}</div>${callout}`;
+        const insetSel = sel && sel.type === "inset" ? sel : null;
+        const inset = insetSel || this.tool === "inset" ? this._insetMenu(insetSel) : "";
+        const team = this.teamStyle;
+        const teamItems = `<h4>Team style</h4>` +
+          item(`data-team="import"`, "Import style file…", team ? `Current: ${escapeXml(team.name || "unnamed")}` : "JSON from your team's repo") +
+          item(`data-team="paste"`, "Paste style JSON…") +
+          item(`data-team="export"`, "Export current style", "Download palikkashot-style.json (also copied)") +
+          (team ? item(`data-team="restyle"`, "Restyle annotations", "Apply the team style to this shot (undoable)") +
+            item(`data-team="reset"`, "Reset to built-in style") : "");
+        return `<h4>Colour</h4><div class="ps-swatches">${sw}</div><h4>Stroke</h4><div class="ps-row">${widths}</div><h4>Text labels</h4><div class="ps-row">${bgs}</div>${callout}${inset}${teamItems}`;
+      }
+      if (name === "presets") {
+        const n = { i: 0 };
+        const row = (key, p, own) => {
+          n.i += 1;
+          const num = n.i <= 9 ? `<span class="ps-kbd">${n.i}</span>` : "";
+          const btn = `<button class="ps-item" role="menuitem" data-setup="${key}">${num}<span>${escapeXml(p.name)}<small>${escapeXml(p.hint || setupSummary(p))}</small></span></button>`;
+          return own
+            ? `<div class="ps-setup-row">${btn}<button class="ps-chip ps-setup-del" data-setup-del="${key.slice(2)}" aria-label="Delete setup ${escapeXml(p.name)}" title="Delete (Del)">×</button></div>`
+            : btn;
+        };
+        const lists = this._setupLists();
+        let out = `<h4>Built-in setups</h4>` + lists.builtin.map((p, i) => row(`b:${i}`, p, false)).join("");
+        if (lists.team.length) out += `<h4>Team setups</h4>` + lists.team.map((p, i) => row(`t:${i}`, p, false)).join("");
+        out += `<h4>My setups</h4>` + lists.mine.map((p, i) => row(`m:${i}`, p, true)).join("");
+        if (this._namingSetup) {
+          out += `<div class="ps-row"><input class="ps-field" data-ps-input data-setup-name maxlength="40" aria-label="Setup name" placeholder="Setup name">` +
+            `<button class="ps-chip ps-chip-primary" data-setup-save-ok="1">Save</button></div>`;
+        } else {
+          out += item(`data-setup-save="1"`, "Save current as setup…", "Frame size, scale, border, legend and filters");
+        }
+        return out;
       }
       if (name === "simplify") {
         const f = new Set(this.state.filters);
@@ -1170,10 +1385,57 @@
       return "";
     }
 
+    _insetMenu(sel) {
+      const zoom = sel ? sel.zoom : this.insetZoom, shape = sel ? sel.shape : this.insetShape, conn = sel ? sel.connector : this.insetConnector;
+      const chips = (attr, list, cur) => list.map(([v, l]) => `<button class="ps-chip" data-${attr}="${v}" aria-pressed="${String(v) === String(cur)}">${l}</button>`).join("");
+      return `<h4>Inset</h4><div class="ps-row">${chips("inset-zoom", [[1.5, "1.5×"], [2, "2×"], [3, "3×"], [4, "4×"]], zoom)}</div>` +
+        `<div class="ps-row">${chips("inset-shape", [["rounded", "Rounded"], ["circle", "Circle"]], shape)}</div>` +
+        `<div class="ps-row">${chips("inset-connector", [["cone", "Cone"], ["line", "Line"], ["none", "No connector"]], conn)}</div>`;
+    }
+
+    /** Keys while a menu is open: arrows/Home/End move focus, digits apply setups, Del deletes one. */
+    _menuKey(e, key) {
+      const focusables = [...this.menuEl.querySelectorAll("button, input")];
+      const active = this.shadow.activeElement;
+      const i = focusables.indexOf(active);
+      const focus = (j) => { const el = focusables[(j + focusables.length) % focusables.length]; if (el) el.focus({ preventScroll: true }); };
+      if (key === "ArrowDown") { focus(i + 1); return true; }
+      if (key === "ArrowUp") { focus(i < 0 ? -1 : i - 1); return true; }
+      if (key === "Home") { focus(0); return true; }
+      if (key === "End") { focus(-1); return true; }
+      if (key === "ArrowLeft" || key === "ArrowRight") return true;
+      if (this.menuEl.dataset.menu !== "presets") return false;
+      if (/^[1-9]$/.test(key)) {
+        const keys = this._setupKeys();
+        const k = keys[Number(key) - 1];
+        if (k) { this._closeMenu(); this.applySetup(this._setupByKey(k)); }
+        return true;
+      }
+      if ((key === "Delete" || key === "Backspace") && active && active.dataset && /^m:\d+$/.test(active.dataset.setup || "")) {
+        this.deleteSetup(Number(active.dataset.setup.slice(2)));
+        return true;
+      }
+      return false;
+    }
+
     _onMenuClick(e) {
       const b = e.target.closest("button");
       if (!b) return;
       const d = b.dataset;
+      if (d.setup) { this._closeMenu(); this.applySetup(this._setupByKey(d.setup)); return; }
+      if (d.setupDel !== undefined) { this.deleteSetup(Number(d.setupDel)); return; }
+      if (d.setupSave) { this._namingSetup = true; this._refreshMenu(); const f = this.menuEl.querySelector("[data-setup-name]"); if (f) f.focus(); return; }
+      if (d.setupSaveOk) { this._saveSetupFromField(); return; }
+      if (d.team) {
+        this._closeMenu();
+        if (d.team === "import") this.pickStyle();
+        else if (d.team === "paste") this._openDialog();
+        else if (d.team === "export") this.exportStyle();
+        else if (d.team === "restyle") this.restyle();
+        else if (d.team === "reset") this.resetStyle();
+        return;
+      }
+      if (d.insetZoom || d.insetShape || d.insetConnector) { this._setInsetOption(d); this._refreshMenu(); return; }
       if (d.color) { this.color = d.color; this._applyToSelected({ color: d.color }); this._saveSettings(); this._refreshMenu(); this._updateButtons(); return; }
       if (d.width) { this.width = Number(d.width); this._applyToSelected({ width: this.width }); this._saveSettings(); this._refreshMenu(); return; }
       if (d.textbg !== undefined) { this.textBg = d.textbg || null; this._applyToSelected({ bg: this.textBg }, "text"); this._saveSettings(); this._refreshMenu(); return; }
@@ -1205,6 +1467,35 @@
         else if (d.pii === "redact") this.redactHits();
         else { this.hits = []; this._renderOverlay(); }
       }
+    }
+
+    _setInsetOption(d) {
+      if (d.insetZoom) this.insetZoom = A().clampZoom(Number(d.insetZoom));
+      if (d.insetShape) this.insetShape = d.insetShape;
+      if (d.insetConnector) this.insetConnector = d.insetConnector;
+      const sel = this._selectedAnnotation();
+      if (sel && sel.type === "inset") {
+        this.commit("Inset", (s) => {
+          const a = s.annotations.find((x) => x.id === sel.id);
+          if (!a) return;
+          if (d.insetZoom) a.zoom = this.insetZoom;
+          if (d.insetConnector) a.connector = this.insetConnector;
+          if (d.insetShape) {
+            a.shape = this.insetShape;
+            if (a.shape === "circle") a.sw = a.sh = Math.max(a.sw, a.sh);
+          }
+        });
+      }
+      this._saveSettings();
+      this._renderStatus();
+    }
+
+    _onMenuKeyDown(e) {
+      const t = e.target;
+      if (!t || !t.dataset || t.dataset.psInput === undefined) return;
+      e.stopPropagation(); // typed text never reaches the page
+      if (e.key === "Enter") { e.preventDefault(); this._saveSetupFromField(); }
+      else if (e.key === "Escape") { e.preventDefault(); this._namingSetup = false; this._refreshMenu(); }
     }
 
     _refreshMenu() {
@@ -1407,6 +1698,218 @@
       this.commit("Load recipe", (s) => Object.assign(s, state, { frame: state.frame || s.frame }));
       this.toast(warnings.length ? `Restored with ${warnings.length} warning(s): ${warnings[0]}` : "Restored.", warnings.length ? "info" : "success", 4000);
       return warnings;
+    }
+
+    // ── Setups (one-click presets) ─────────────────────────────────────────
+
+    async _loadSetups() {
+      const raw = await PS.platform.storage.get(PRESETS_KEY);
+      if (!Array.isArray(raw)) return [];
+      return raw.map((p) => PS.style.validatePreset(p).preset).filter(Boolean).slice(0, MAX_SETUPS);
+    }
+
+    _setupLists() {
+      return { builtin: PS.style.BUILTIN_PRESETS, team: (this.teamStyle && this.teamStyle.presets) || [], mine: this.presets };
+    }
+
+    _setupKeys() {
+      const l = this._setupLists();
+      return l.builtin.map((_, i) => `b:${i}`).concat(l.team.map((_, i) => `t:${i}`), l.mine.map((_, i) => `m:${i}`));
+    }
+
+    _setupByKey(key) {
+      const l = this._setupLists();
+      const list = { b: l.builtin, t: l.team, m: l.mine }[key[0]] || [];
+      return list[Number(key.slice(2))] || null;
+    }
+
+    /** Frame rect for a fixed size, centred on the current frame and kept on the page. */
+    _sizedFrame(w, h) {
+      const f = this._frame();
+      const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+      const nf = clampFrame({ x: cx - w / 2, y: cy - h / 2, w: Math.min(w, this.scene.width), h: Math.min(h, this.scene.height) }, this.scene, true);
+      return { x: Math.round(nf.x), y: Math.round(nf.y), w: Math.round(nf.w), h: Math.round(nf.h) };
+    }
+
+    /** Apply a setup as one undoable step: frame, scale, border, legend and filters, then its follow-up tool. */
+    applySetup(preset) {
+      if (!preset) return;
+      const patch = PS.style.presetPatch(preset);
+      const vp = { x: this.viewportEl.scrollLeft, y: this.viewportEl.scrollTop, w: this.viewportEl.clientWidth, h: this.viewportEl.clientHeight };
+      let frame = null;
+      if (patch.frame && typeof patch.frame === "object") frame = this._sizedFrame(patch.frame.w, patch.frame.h);
+      else if (patch.frame === "viewport") frame = vp;
+      else if (patch.frame === "full") frame = { x: 0, y: 0, w: this.scene.width, h: this.scene.height };
+      this.commit(`Setup: ${preset.name}`, (s) => {
+        Object.assign(s, JSON.parse(JSON.stringify(patch.state)));
+        if (frame) s.frame = frame;
+      });
+      this.framePad = patch.pad ?? 16;
+      this._saveSettings();
+      if (patch.frame && typeof patch.frame === "object" && (patch.frame.w > this.scene.width || patch.frame.h > this.scene.height)) {
+        this.toast(`The page is only ${this.scene.width}×${this.scene.height}; resize the window to fit ${patch.frame.w}×${patch.frame.h}.`, "info", 3500);
+      } else if (patch.then === "frame-element") {
+        this._setTool("frame");
+        this.toast(`${preset.name}: Ctrl/⌘+click the element to frame.`, "info", 3500);
+      } else if (patch.then === "keep") {
+        this._setTool("keep");
+        this.toast(`${preset.name}: click what should stay detailed.`, "info", 3500);
+      } else if (patch.then === "callout") {
+        this._setTool("callout");
+        this.toast(`${preset.name}: click to place numbered steps; double-click one to label it.`, "info", 3500);
+      } else {
+        this.toast(`Setup: ${preset.name}`, "success", 1500);
+      }
+    }
+
+    /** The current output settings as a setup. */
+    currentSetup(name) {
+      const f = this._frame();
+      const vp = { w: this.viewportEl.clientWidth, h: this.viewportEl.clientHeight };
+      const frame = f.w === this.scene.width && f.h === this.scene.height ? "full"
+        : Math.round(f.w) === vp.w && Math.round(f.h) === vp.h ? "viewport" : { w: Math.round(f.w), h: Math.round(f.h) };
+      return {
+        name, frame, scale: this.state.scale, frameStyle: this.state.frameStyle, legend: !!this.state.legend,
+        filters: this.state.filters.slice(), keepHeadings: !!(this.state.options && this.state.options.keepHeadings),
+      };
+    }
+
+    saveSetup(name) {
+      const { preset, errors } = PS.style.validatePreset(this.currentSetup(String(name || "").trim()));
+      if (!preset) { this.toast(`Cannot save: ${errors[0]}`, "error", 3500); return false; }
+      const i = this.presets.findIndex((p) => p.name === preset.name);
+      if (i < 0 && this.presets.length >= MAX_SETUPS) { this.toast(`At most ${MAX_SETUPS} setups: delete one first.`, "error", 3500); return false; }
+      if (i >= 0) this.presets[i] = preset; else this.presets.push(preset);
+      PS.platform.storage.set(PRESETS_KEY, this.presets);
+      this.toast(i >= 0 ? `Setup “${preset.name}” updated.` : `Setup “${preset.name}” saved.`, "success", 2000);
+      return true;
+    }
+
+    _saveSetupFromField() {
+      const field = this.menuEl.querySelector("[data-setup-name]");
+      if (!field || !field.value.trim()) { if (field) field.focus(); return; }
+      if (this.saveSetup(field.value)) { this._namingSetup = false; this._refreshMenu(); }
+    }
+
+    deleteSetup(i) {
+      const gone = this.presets[i];
+      if (!gone) return;
+      this.presets = this.presets.filter((_, j) => j !== i);
+      PS.platform.storage.set(PRESETS_KEY, this.presets);
+      this._refreshMenu();
+      const first = this.menuEl.querySelector("[data-setup]");
+      if (!this.menuEl.hidden && first) first.focus({ preventScroll: true });
+      this.toast(`Setup “${gone.name}” deleted.`, "info", 5000, [["Undo", () => {
+        this.presets.splice(Math.min(i, this.presets.length), 0, gone);
+        PS.platform.storage.set(PRESETS_KEY, this.presets);
+      }]]);
+    }
+
+    // ── Team style ─────────────────────────────────────────────────────────
+
+    /** Import a team style (JSON text or object). Returns { errors, warnings }; nothing changes on errors. */
+    importStyle(input) {
+      const { style, errors, warnings } = PS.style.validate(input);
+      if (!style) return { errors, warnings };
+      this.teamStyle = style;
+      this.palette = style.colors || null;
+      const d = PS.style.toolDefaults(style);
+      if (d.calloutSize !== undefined) { this.lastCalloutSize = d.calloutSize; delete d.calloutSize; }
+      Object.assign(this, d);
+      if (style.frame || style.legend !== undefined) {
+        this.commit("Team style", (s) => {
+          if (style.frame && style.frame.style !== undefined) s.frameStyle = PS.style.resolveFrameStyle(style.frame.style);
+          if (style.frame && style.frame.scale !== undefined) s.scale = style.frame.scale;
+          if (style.legend !== undefined) s.legend = style.legend;
+        });
+      }
+      this._saveSettings();
+      this._renderAll();
+      const name = style.name ? `“${style.name}”` : "";
+      this.toast(`Team style ${name} imported${warnings.length ? ` (${warnings.length} warning${warnings.length === 1 ? "" : "s"}: ${warnings[0]})` : "."}`,
+        warnings.length ? "info" : "success", warnings.length ? 6000 : 2500);
+      return { errors, warnings };
+    }
+
+    pickStyle() {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".json,application/json";
+      input.addEventListener("change", async () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        if (file.size > PS.style.MAX_BYTES) { this.toast("Style file is larger than 64 KB.", "error", 3500); return; }
+        const res = this.importStyle(await file.text());
+        if (res.errors.length) this.toast(`Invalid style: ${res.errors[0]}`, "error", 6000);
+      });
+      input.click();
+    }
+
+    /** The current defaults, palette, border and own setups as a style file: downloaded and copied. */
+    currentStyle() {
+      return PS.style.exportStyle({
+        name: this.teamStyle && this.teamStyle.name, palette: this.palette || PS.COLORS.map((c) => c.hex),
+        color: this.color, width: this.width, textBg: this.textBg, textSize: this.textSize, textColor: this.textColor || undefined,
+        calloutSize: this.lastCalloutSize || undefined, calloutColor: this.calloutColor || undefined,
+        highlightColor: this.highlightColor || undefined, insetZoom: this.insetZoom, insetShape: this.insetShape,
+        insetConnector: this.insetConnector, frameStyle: this.state.frameStyle, scale: this.state.scale, legend: !!this.state.legend,
+        presets: this.presets,
+      });
+    }
+
+    async exportStyle() {
+      const json = JSON.stringify(this.currentStyle(), null, 2) + "\n";
+      try { await navigator.clipboard.writeText(json); } catch (_) { /* download still works */ }
+      await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, "palikkashot/palikkashot-style.json", this.saveAs);
+      this.toast("Style exported (and copied).", "success", 2000);
+      return json;
+    }
+
+    restyle() {
+      if (!this.teamStyle) return;
+      const style = this.teamStyle;
+      this.commit("Restyle", (s) => { s.annotations = PS.style.applyToAnnotations(s.annotations, style, "override"); });
+    }
+
+    resetStyle() {
+      this.teamStyle = null;
+      this.palette = null;
+      this.calloutColor = this.highlightColor = this.textColor = null;
+      this._saveSettings();
+      this.toast("Built-in style restored.", "info", 1800);
+    }
+
+    _openDialog() {
+      this.dialogEl.innerHTML = `<div class="ps-dialog-card"><h3>Paste team style</h3>` +
+        `<p class="ps-dialog-hint">A Palikkashot style file (JSON): palette, defaults, border, legend and setups. It is only validated and stored, never run.</p>` +
+        `<textarea class="ps-field ps-dialog-text" data-ps-input aria-label="Style JSON" spellcheck="false" placeholder='{ "palikkashotStyle": 1, … }'></textarea>` +
+        `<div class="ps-dialog-msg" role="alert"></div>` +
+        `<div class="ps-dialog-actions"><button class="ps-chip ps-chip-primary" data-dialog="import">Import</button><button class="ps-chip" data-dialog="cancel">Cancel</button></div></div>`;
+      this.dialogEl.hidden = false;
+      this.dialogEl.querySelector("textarea").focus();
+    }
+
+    _closeDialog() {
+      this.dialogEl.hidden = true;
+      this.dialogEl.innerHTML = "";
+    }
+
+    _onDialogClick(e) {
+      const b = e.target.closest("[data-dialog]");
+      if (!b) return;
+      if (b.dataset.dialog === "cancel") { this._closeDialog(); return; }
+      const text = this.dialogEl.querySelector("textarea").value;
+      const res = this.importStyle(text);
+      if (res.errors.length) {
+        const msg = this.dialogEl.querySelector(".ps-dialog-msg");
+        const head = document.createElement("b");
+        head.textContent = "Not imported.";
+        const ul = document.createElement("ul");
+        for (const m of res.errors.slice(0, 6)) { const li = document.createElement("li"); li.textContent = m; ul.appendChild(li); }
+        msg.replaceChildren(head, ul);
+        return;
+      }
+      this._closeDialog();
     }
 
     // ── Suspend: the live page is usable, only the corner pill remains ─────
@@ -1851,7 +2354,8 @@
         ["Del", "Delete selection"], ["Arrows", "Nudge (Shift: 10 px)"], ["Ctrl+D", "Duplicate"],
         ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"], ["Ctrl+C", "Copy image"], ["Ctrl+S / Ctrl+Shift+S", "Save PNG / SVG"],
         ["[", "Cycle redaction style (solid, pixelate, blur)"], ["Double-click", "Edit a text label, or a callout's legend label"],
-        ["+ / −", "Change the selected callout's number"],
+        ["+ / −", "Change the selected callout's number, or the selected inset's zoom"],
+        ["Q", "Setups: one-click frame, scale, border and filters (1–9 applies one)"],
         ["Record (dock)", "Record a guide: use the page, every click becomes a step"],
         ["Esc", "Cancel, deselect, then close"],
       ]);
@@ -1864,8 +2368,26 @@
 
   // ── Small helpers ────────────────────────────────────────────────────────
 
+  /** One-line description of a setup for the menu. */
+  function setupSummary(p) {
+    const parts = [];
+    if (p.frame && typeof p.frame === "object") parts.push(`${p.frame.w}×${p.frame.h}`);
+    else if (p.frame) parts.push({ viewport: "Visible area", full: "Full page", element: "Element" }[p.frame]);
+    if (p.scale) parts.push(`${p.scale}×`);
+    if (p.frameStyle !== undefined) parts.push(p.frameStyle ? "border" : "no border");
+    if (p.legend) parts.push("legend");
+    if (p.filters && p.filters.length) parts.push(p.filters.join(", "));
+    return parts.join(" · ");
+  }
+
   function pickSettings(s) {
     const out = {};
+    if (Number.isFinite(s.insetZoom)) out.insetZoom = PS.annotations.clampZoom(s.insetZoom);
+    if (PS.annotations.INSET_SHAPES.includes(s.insetShape)) out.insetShape = s.insetShape;
+    if (PS.annotations.INSET_CONNECTORS.includes(s.insetConnector)) out.insetConnector = s.insetConnector;
+    if (Number.isFinite(s.textSize)) out.textSize = s.textSize;
+    if (Number.isFinite(s.calloutSize)) out.lastCalloutSize = s.calloutSize;
+    for (const k of ["textColor", "calloutColor", "highlightColor"]) if (typeof s[k] === "string" && /^#[0-9A-Fa-f]{6}$/.test(s[k])) out[k] = s[k];
     if (TOOLS.some((t) => t.id === s.tool)) out.tool = s.tool;
     if (typeof s.color === "string") out.color = s.color;
     if (Number.isFinite(s.width)) out.width = s.width;

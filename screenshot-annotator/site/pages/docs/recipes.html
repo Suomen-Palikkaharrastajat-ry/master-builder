@@ -47,6 +47,8 @@ make shots R=docs/shots ARGS="--base-url http://localhost:1234 --format svg --st
     <tr><td><code>--strict</code></td><td>Fail when an anchored element cannot be found: a doc screenshot needs attention.</td></tr>
     <tr><td><code>--freeze-time ISO</code></td><td>Fix <code>Date.now()</code> for pages that show dates or "5 minutes ago".</td></tr>
     <tr><td><code>--format svg</code></td><td>SVG output with vector annotations.</td></tr>
+    <tr><td><code>--style FILE</code></td><td>Apply a <a href="styles.html#team">team style file</a>: it fills in what recipes leave out.</td></tr>
+    <tr><td><code>--style-override</code></td><td>With <code>--style</code>: the style's colours, sizes and border win over the recipes'.</td></tr>
   </tbody>
 </table>
 <p>Animations and transitions finish instantly, text carets are hidden and reduced motion is on, so a shot never

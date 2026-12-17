@@ -37,12 +37,47 @@ from playwright.sync_api import sync_playwright
 from helpers import LAUNCH_ARGS, ROOT, _Server
 
 sys.path.insert(0, str(ROOT / "site"))
+sys.path.insert(0, str(ROOT / "site" / "tools"))
 import build  # noqa: E402
+import shots  # noqa: E402  (site/tools/shots.py: the clip used for UI screenshots)
 
 PREFIX = "/master-builder/"
-DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "shortcuts"]
+DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "styles", "shortcuts"]
 PAGES = ["index.html", "demo/index.html"] + [f"docs/{d}.html" for d in DOCS]
 FULL = os.environ.get("PS_SITE_FULL") == "1"
+# Visible elements (not the frame's element, its ancestors or descendants, nor hidden by the recipe) whose box
+# intersects the recipe's resolved frame. Returns their CSS paths.
+NEIGHBOURS = """(recipe) => {
+  const PS = Palikkashot;
+  const { state } = PS.recipe.toState(PS.snapshot.snapshot(), recipe);
+  const f = state.frame, target = PS.anchor.resolve(recipe.frame.target);
+  const skip = (recipe.ops || []).filter((o) => o.op === 'hide').map((o) => PS.anchor.resolve(o.target)).filter(Boolean);
+  const bad = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el === target || el.contains(target) || target.contains(el) || skip.some((k) => k === el || k.contains(el))) continue;
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (r.width < 1 || r.height < 1 || cs.visibility !== 'visible' || Number(cs.opacity) === 0) continue;
+    const b = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+    // Rounded frames may grow by a fraction of a pixel; only real overlap counts.
+    const ox = Math.min(b.x + b.w, f.x + f.w) - Math.max(b.x, f.x), oy = Math.min(b.y + b.h, f.y + f.h) - Math.max(b.y, f.y);
+    if (ox > 0.5 && oy > 0.5) bad.push(PS.anchor.cssPath(el));
+  }
+  return bad;
+}"""
+# The same for a clip box around a cloned element in the open stage (client coordinates).
+CLONE_NEIGHBOURS = """([sel, clip]) => {
+  const s = Palikkashot.ui.current;
+  const target = s.displayRoot.querySelector(`[data-ps-id="${s.scene.idForLive(document.querySelector(sel))}"]`);
+  const bad = [];
+  for (const el of s.displayRoot.querySelectorAll('*')) {
+    if (el === target || el.contains(target) || target.contains(el)) continue;
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (r.width < 1 || r.height < 1 || cs.visibility !== 'visible' || Number(cs.opacity) === 0) continue;
+    const ox = Math.min(r.right, clip.x + clip.width) - Math.max(r.left, clip.x), oy = Math.min(r.bottom, clip.y + clip.height) - Math.max(r.top, clip.y);
+    if (ox > 0.5 && oy > 0.5) bad.push(el.tagName + '.' + el.className);
+  }
+  return bad;
+}"""
 BODY_HASH = "() => [...document.body.outerHTML].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)"
 
 
@@ -102,7 +137,8 @@ class SiteBuildTest(unittest.TestCase):
 
     def test_tools_table_comes_from_the_stage(self):
         table = build.tools_table()
-        self.assertEqual(table.count("<tr><td><kbd>"), 14)
+        self.assertEqual(table.count("<tr><td><kbd>"), 15)
+        self.assertIn("<kbd>M</kbd></td><td>Zoom-in inset", table)
         self.assertIn("<kbd>X</kbd></td><td>Redact area", table)
 
     def test_links_to_the_page_itself_are_marked_current(self):
@@ -261,25 +297,66 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(sums.decode().strip().splitlines()), 2)
 
-    def test_committed_docs_recipes_still_match_the_demo(self):
-        """The docs recipes render with --strict: every anchor still resolves on the current demo."""
+    def serve_at_root(self) -> str:
+        """Recipes keep the demo's path (/demo/…), so serve the site at the root, as site/tools/shots.py does."""
         if self.site_dir is None:
             self.skipTest("PS_SITE_URL: the deployed site is not re-rendered")
-        # Recipes keep the demo's path (/demo/…), so serve the site at the root here, as site/tools/shots.py does.
         srv = _Server(("127.0.0.1", 0), functools.partial(_QuietHandler, directory=str(self.site_dir)))
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def test_docs_frames_do_not_cut_neighbours(self):
+        """No docs image shows a sliver of a neighbouring element: every recipe frame, and the clip of the
+        personal-data screenshot, stays clear of elements that are not part of the framed element."""
+        base = self.serve_at_root()
+        recipes = sorted((ROOT / "site/shots").glob("*.recipe.json")) + sorted((ROOT / "site/shots-styled").glob("*.recipe.json"))
+        self.assertGreaterEqual(len(recipes), 10)
+        for path in recipes:
+            recipe = json.loads(path.read_text(encoding="utf-8"))
+            with self.subTest(recipe=path.name):
+                self.assertEqual(recipe["frame"].get("padMode"), "clear")
+                page = self.context.new_page()
+                page.goto(base + urlsplit(recipe["url"]).path + "#" + urlsplit(recipe["url"]).fragment, wait_until="networkidle")
+                page.evaluate("document.fonts.ready")
+                bad = page.evaluate(NEIGHBOURS, recipe)
+                self.assertEqual(bad, [], f"{path.name}: the frame cuts into neighbouring elements")
+                page.close()
+        # The personal-data image is a screenshot of the stage, clipped around the cloned profile card.
+        page = self.context.new_page()
+        page.goto(base + "/demo/index.html#/members", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.click("#try-palikkashot")
+        page.wait_for_selector("#palikkashot-host .ps-dock")
+        clip = page.evaluate(shots.CLONE_CLIP, ["#profile", 12])
+        bad = page.evaluate(CLONE_NEIGHBOURS, ["#profile", clip])
+        self.assertEqual(bad, [], "ui-pii clip cuts into neighbouring elements")
+        self.assertGreater(clip["width"], 300)
+        page.close()
+
+    def test_committed_docs_recipes_still_match_the_demo(self):
+        """The docs recipes render with --strict: every anchor still resolves on the current demo."""
+        root = self.serve_at_root()
         with tempfile.TemporaryDirectory() as out:
             proc = subprocess.run(
                 [sys.executable, str(ROOT / "runner/palikkashot_run.py"), str(ROOT / "site/shots"), "--strict",
-                 "--base-url", f"http://127.0.0.1:{srv.server_address[1]}", "--out-dir", out,
+                 "--base-url", root, "--out-dir", out,
                  "--freeze-time", "2026-01-01T12:00:00Z"],
                 capture_output=True, text=True, timeout=300)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             recipes = sorted(p.name.removesuffix(".recipe.json") for p in (ROOT / "site/shots").glob("*.recipe.json"))
             self.assertGreaterEqual(len(recipes), 5)
             self.assertEqual(sorted(p.stem for p in Path(out).glob("*.png")), recipes)
+            # The team style example: recipes without colours, rendered with --style.
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "runner/palikkashot_run.py"), str(ROOT / "site/shots-styled"), "--strict",
+                 "--style", str(ROOT / "site/shots-styled/team-style.json"), "--base-url", root, "--out-dir", out,
+                 "--freeze-time", "2026-01-01T12:00:00Z"],
+                capture_output=True, text=True, timeout=300)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertNotIn("warning", proc.stderr)
+            self.assertTrue((Path(out) / "styles-team.png").exists())
 
     def test_docs_screenshots(self):
         for doc in DOCS:
