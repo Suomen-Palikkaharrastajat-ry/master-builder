@@ -1,0 +1,393 @@
+"""Smoke test of the website: build it, serve it under the GitHub Pages path prefix, crawl it and try the demo.
+
+Which site is tested:
+- default: site/build.py builds into a temporary folder (packages from `make dist ARTIFACTS=<tmp>`), without
+  docs screenshots, so the docs show their "generated in CI" placeholders;
+- PS_SITE_DIR=path: an already built site (CI checks the exact folder it deploys);
+- PS_SITE_URL=https://…/master-builder/: the deployed site (after a deploy).
+PS_SITE_FULL=1 additionally requires the full build (`make pages`): every docs screenshot and snippet present,
+no placeholders.
+
+Local sites are served as http://127.0.0.1:<port>/master-builder/, like
+https://suomen-palikkaharrastajat-ry.github.io/master-builder/, so a root-absolute URL breaks here too.
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+import html.parser
+import http.server
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+from urllib.parse import urldefrag, urljoin, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+from helpers import LAUNCH_ARGS, ROOT, _Server
+
+sys.path.insert(0, str(ROOT / "site"))
+import build  # noqa: E402
+
+PREFIX = "/master-builder/"
+DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "shortcuts"]
+PAGES = ["index.html", "demo/index.html"] + [f"docs/{d}.html" for d in DOCS]
+FULL = os.environ.get("PS_SITE_FULL") == "1"
+BODY_HASH = "() => [...document.body.outerHTML].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)"
+
+
+class _PrefixHandler(http.server.SimpleHTTPRequestHandler):
+    """Serve the site only below PREFIX; everything else is a 404, like project Pages."""
+
+    def log_message(self, *args):
+        pass
+
+    def translate_path(self, path):
+        clean = path.split("?", 1)[0].split("#", 1)[0]
+        if not clean.startswith(PREFIX):
+            return str(Path(self.directory) / "__outside_prefix__")
+        return super().translate_path("/" + clean[len(PREFIX):])
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class _Links(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links: list[tuple[str, str, dict]] = []  # (tag, url, attrs)
+        self.ids: set[str] = set()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if a.get("id"):
+            self.ids.add(a["id"])
+        for key in ("href", "src"):
+            if a.get(key):
+                self.links.append((tag, a[key], a))
+
+
+def fetch(url: str) -> tuple[int, bytes, str]:
+    try:
+        with urllib.request.urlopen(url, timeout=20) as res:
+            return res.status, res.read(), res.headers.get("content-type", "")
+    except urllib.error.HTTPError as err:
+        return err.code, b"", ""
+
+
+class SiteBuildTest(unittest.TestCase):
+    def test_root_absolute_urls_are_rejected(self):
+        for bad in ['<a href="/demo/">', '<img src="/logo.svg">', 'src: url("/fonts/x.woff2")', "@import url(/x.css);"]:
+            with self.assertRaises(build.BuildError, msg=bad):
+                build.check_output(bad, "t.html")
+        build.check_output('<a href="https://example.org/"> <a href="//cdn.example/x"> <a href="../x">', "ok.html")
+
+    def test_unresolved_placeholders_are_rejected(self):
+        with self.assertRaises(build.BuildError):
+            build.check_output("<p>{{chrome.size}}</p>", "t.html")
+        with self.assertRaises(build.BuildError):
+            build.check_output("<!-- @scripts -->", "t.html")
+
+    def test_tools_table_comes_from_the_stage(self):
+        table = build.tools_table()
+        self.assertEqual(table.count("<tr><td><kbd>"), 14)
+        self.assertIn("<kbd>X</kbd></td><td>Redact area", table)
+
+    def test_links_to_the_page_itself_are_marked_current(self):
+        text = '<a href="../docs/guides.html">G</a> <a href="index.html">I</a> <a href="guides.html#x">X</a>'
+        out = build.mark_current(text, Path("docs/guides.html"))
+        self.assertIn('<a href="../docs/guides.html" aria-current="page">', out)
+        self.assertIn('<a href="index.html">', out)
+        self.assertIn('<a href="guides.html#x">', out)
+
+    def test_docs_screenshots_are_placeholders_or_required(self):
+        page = "<!-- @shot one | The first shot | Caption --> <!-- @snippet notes.md -->"
+        rel = Path("docs/x.html")
+        placeholder = build.render_page_text(page, rel, {}, build.Shots(None))
+        self.assertIn("Screenshot generated in CI", placeholder)
+        self.assertIn('aria-label="The first shot"', placeholder)
+        with tempfile.TemporaryDirectory() as tmp:
+            shots = build.Shots(Path(tmp))
+            with self.assertRaisesRegex(build.BuildError, "one.png was not generated"):
+                build.render_page_text(page, rel, {}, shots)
+            (Path(tmp) / "one.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (640).to_bytes(4, "big") + (480).to_bytes(4, "big"))
+            (Path(tmp) / "notes.md").write_text("# a <b>", encoding="utf-8")
+            (Path(tmp) / "spare.png").write_bytes((Path(tmp) / "one.png").read_bytes())
+            shots = build.Shots(Path(tmp))
+            out = build.render_page_text(page, rel, {}, shots)
+            self.assertIn('<img src="../docs/img/one.png" alt="The first shot" width="640" height="480"', out)
+            self.assertIn("<figcaption>Caption</figcaption>", out)
+            self.assertIn("# a &lt;b&gt;", out)
+            with self.assertRaisesRegex(build.BuildError, "spare.png"):
+                shots.copy_used(Path(tmp) / "out")
+
+    def test_demo_loads_content_scripts_in_extension_order(self):
+        from extension_files import content_files
+        self.assertEqual(build.demo_scripts(), [f for f in content_files() if f != "ui/main.js"])
+
+
+class SiteTest(unittest.TestCase):
+    base: str
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = None
+        cls._srv = None
+        url = os.environ.get("PS_SITE_URL")
+        if url:
+            cls.base = url if url.endswith("/") else url + "/"
+            cls.site_dir = None
+        else:
+            site = os.environ.get("PS_SITE_DIR")
+            if site:
+                cls.site_dir = Path(site).resolve()
+            else:
+                cls._tmp = tempfile.TemporaryDirectory()
+                tmp = Path(cls._tmp.name)
+                subprocess.run(["make", "-s", "-C", str(ROOT), "dist", f"ARTIFACTS={tmp / 'art'}"], check=True,
+                               stdout=subprocess.DEVNULL)
+                cls.site_dir = build.build(tmp / "site", tmp / "art")
+            handler = functools.partial(_PrefixHandler, directory=str(cls.site_dir))
+            cls._srv = _Server(("127.0.0.1", 0), handler)
+            threading.Thread(target=cls._srv.serve_forever, daemon=True).start()
+            cls.base = f"http://127.0.0.1:{cls._srv.server_address[1]}{PREFIX}"
+        cls._pw = sync_playwright().start()
+        cls.browser = cls._pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls._pw.stop()
+        if cls._srv:
+            cls._srv.shutdown()
+            cls._srv.server_close()
+        if cls._tmp:
+            cls._tmp.cleanup()
+
+    def setUp(self):
+        self.context = self.browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+        self.errors: list[str] = []
+        self.outside: list[str] = []
+
+    def tearDown(self):
+        self.context.close()
+
+    def open(self, path: str):
+        page = self.context.new_page()
+        page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
+        page.on("console", lambda m: self.errors.append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        page.on("requestfailed", lambda r: self.errors.append(f"request failed: {r.url} {r.failure}"))
+        page.on("request", lambda r: self.outside.append(r.url)
+                if not r.url.startswith(self.base) and not r.url.startswith(("data:", "blob:")) else None)
+        page.goto(self.base + path, wait_until="load")
+        page.evaluate("document.fonts.ready")
+        return page
+
+    # ── Static crawl ──────────────────────────────────────────────────────
+
+    def test_links_resolve_under_the_prefix(self):
+        seen: dict[str, int] = {}
+        external: set[str] = set()
+        pages: dict[str, _Links] = {}
+        queue = [self.base + p for p in PAGES]
+        anchors: list[tuple[str, str, str]] = []
+        while queue:
+            url = queue.pop()
+            if url in seen:
+                continue
+            status, body, ctype = fetch(url)
+            seen[url] = status
+            self.assertEqual(status, 200, url)
+            if "text/html" in ctype:
+                parser = _Links()
+                parser.feed(body.decode("utf-8"))
+                pages[url] = parser
+                for _tag, link, _attrs in parser.links:
+                    target, frag = urldefrag(urljoin(url, link))
+                    if not target.startswith(("http://", "https://")):
+                        continue
+                    if not target.startswith(self.base):
+                        if urlsplit(target).netloc == urlsplit(self.base).netloc:
+                            self.fail(f"{url}: {link!r} leaves the site prefix {PREFIX}")
+                        external.add(target)
+                        continue
+                    if frag and not frag.startswith("/"):  # "#/events" is a demo route, not an element id
+                        anchors.append((url, target, frag))
+                    queue.append(target)
+            elif "text/css" in ctype:
+                for link in re.findall(r"""url\(\s*["']?([^"')]+)""", body.decode("utf-8")):
+                    if not link.startswith("data:"):
+                        queue.append(urljoin(url, link))
+        for page, target, frag in anchors:
+            self.assertIn(frag, pages[target].ids, f"{page}: #{frag} does not exist in {target}")
+        self.assertTrue(any(u.endswith(".woff2") for u in seen), "the Outfit font is never referenced")
+        self.assertTrue(all(u.startswith(("https://github.com/", "https://palikkaharrastajat.fi/")) for u in external),
+                        sorted(external))
+
+    def test_downloads_match_the_published_size_and_checksum(self):
+        status, body, _ = fetch(self.base + "index.html")
+        parser = _Links()
+        parser.feed(body.decode("utf-8"))
+        html_text = body.decode("utf-8")
+        downloads = [(link, a) for tag, link, a in parser.links if tag == "a" and "download" in a]
+        self.assertEqual(sorted(Path(link).suffix for link, _ in downloads), [".xpi", ".zip"])
+        version = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["version"]
+        for link, attrs in downloads:
+            status, data, _ = fetch(urljoin(self.base, link))
+            self.assertEqual(status, 200, link)
+            self.assertEqual(len(data), int(attrs["data-bytes"]), link)
+            self.assertIn(version, link)
+            name = Path(link).name
+            digest = re.search(rf'data-sha256="{re.escape(name)}">([0-9a-f]{{64}})<', html_text).group(1)
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest, link)
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                self.assertIn("manifest.json", z.namelist(), "manifest.json must be at the root (Load unpacked)")
+                self.assertEqual(json.loads(z.read("manifest.json"))["version"], version)
+                for f in build.demo_scripts() + ["background.js", "ui/main.js"]:
+                    self.assertIn(f, z.namelist())
+        status, sums, _ = fetch(self.base + "download/SHA256SUMS")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(sums.decode().strip().splitlines()), 2)
+
+    def test_committed_docs_recipes_still_match_the_demo(self):
+        """The docs recipes render with --strict: every anchor still resolves on the current demo."""
+        if self.site_dir is None:
+            self.skipTest("PS_SITE_URL: the deployed site is not re-rendered")
+        # Recipes keep the demo's path (/demo/…), so serve the site at the root here, as site/tools/shots.py does.
+        srv = _Server(("127.0.0.1", 0), functools.partial(_QuietHandler, directory=str(self.site_dir)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with tempfile.TemporaryDirectory() as out:
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "runner/palikkashot_run.py"), str(ROOT / "site/shots"), "--strict",
+                 "--base-url", f"http://127.0.0.1:{srv.server_address[1]}", "--out-dir", out,
+                 "--freeze-time", "2026-01-01T12:00:00Z"],
+                capture_output=True, text=True, timeout=300)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            recipes = sorted(p.name.removesuffix(".recipe.json") for p in (ROOT / "site/shots").glob("*.recipe.json"))
+            self.assertGreaterEqual(len(recipes), 5)
+            self.assertEqual(sorted(p.stem for p in Path(out).glob("*.png")), recipes)
+
+    def test_docs_screenshots(self):
+        for doc in DOCS:
+            page = self.open(f"docs/{doc}.html")
+            figures = page.locator("figure.shot").count()
+            images = page.evaluate("""() => [...document.querySelectorAll('figure.shot img')].map(i =>
+                ({ src: i.src, alt: i.alt, ok: i.complete && i.naturalWidth > 0 }))""")
+            placeholders = page.locator(".shot-placeholder").count()
+            if FULL:
+                self.assertEqual(placeholders, 0, f"{doc}: placeholders left in a full build")
+                self.assertEqual(len(images), figures, doc)
+                for img in images:
+                    self.assertTrue(img["ok"], img["src"])
+                    self.assertGreaterEqual(len(img["alt"]), 15, f"{img['src']}: alt text too short")
+            else:
+                self.assertEqual(placeholders + len(images), figures + page.locator("div.shot-placeholder[role=note]").count(), doc)
+                if placeholders:
+                    self.assertIn("Screenshot generated in CI", page.text_content("main"))
+            page.close()
+        if FULL:
+            for doc, snippet in [("recipes", "drift-summary.md"), ("guides", "guide-example.md")]:
+                page = self.open(f"docs/{doc}.html")
+                self.assertGreater(len(page.text_content(f'pre[data-snippet="{snippet}"]') or ""), 40, snippet)
+                page.close()
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
+
+    # ── Pages in a browser ───────────────────────────────────────────────
+
+    def test_pages_render_without_errors(self):
+        for path in PAGES:
+            page = self.open(path)
+            self.assertEqual(page.locator("h1:visible").count(), 1, path)
+            self.assertTrue(page.evaluate("document.fonts.check('16px Outfit')"), f"{path}: Outfit not loaded")
+            self.assertEqual(page.evaluate("getComputedStyle(document.body).fontFamily").split(",")[0].strip('"'), "Outfit")
+            missing_alt = page.evaluate("[...document.images].filter(i => !i.hasAttribute('alt')).map(i => i.src)")
+            self.assertEqual(missing_alt, [], path)
+            broken = page.evaluate("[...document.images].filter(i => i.complete && i.naturalWidth === 0).map(i => i.src)")
+            self.assertEqual(broken, [], path)
+            # No horizontal scroll at phone width.
+            page.set_viewport_size({"width": 360, "height": 740})
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 360, path)
+            page.close()
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
+
+    def test_demo_routes_and_forms_work_offline(self):
+        page = self.open("demo/index.html")
+        self.assertTrue(page.is_visible("[data-view=members]"))
+        page.click("[data-route=events]")
+        page.wait_for_selector("[data-view=events]", state="visible")
+        self.assertFalse(page.is_visible("[data-view=members]"))
+        self.assertEqual(page.get_attribute("[data-route=events]", "aria-current"), "page")
+        page.click("[data-event=buildnight]")
+        page.wait_for_selector("#signup-form", state="visible")
+        self.assertEqual(page.input_value("#su-event"), "buildnight")
+        page.click("#su-submit")
+        self.assertIn("valid email", page.text_content("#su-message"))
+        page.fill("#su-name", "Testi Henkilö")
+        page.fill("#su-email", "testi@example.org")
+        page.click("#su-submit")
+        self.assertIn("signed up for Build night", page.text_content("#su-message"))
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
+
+    def test_demo_opens_palikkashot_without_the_extension(self):
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.base))
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+        page = self.open("demo/index.html")
+        before = page.evaluate(BODY_HASH)
+        self.assertFalse(page.evaluate("Palikkashot.platform.isExtension"))
+
+        page.click("#try-palikkashot")
+        page.wait_for_selector("#palikkashot-host .ps-dock")
+        self.assertFalse(page.is_visible("[data-testid=demo-launcher]"), "the launcher must not be in the shot")
+        self.assertNotIn("Try Palikkashot", page.evaluate("Palikkashot.ui.current.displayRoot.textContent"))
+
+        # The fictional personal data is realistic enough to be found.
+        page.click("#palikkashot-host [data-action=scan]")
+        kinds = set(page.evaluate("Palikkashot.ui.current.hits.map(h => h.kind)"))
+        self.assertTrue({"email", "phone", "hetu", "iban"} <= kinds, kinds)
+        page.keyboard.press("Escape")  # dismiss the hits
+
+        page.click("#palikkashot-host [data-menu=simplify]")
+        page.click("#palikkashot-host [data-filter=wireframe]")
+        self.assertIn("wireframe", page.evaluate("Palikkashot.ui.current.state.filters"))
+        page.keyboard.press("Escape")  # close the menu
+
+        with page.expect_download() as dl:
+            page.keyboard.press("Control+s")
+        self.assertTrue(dl.value.suggested_filename.endswith(".png"), dl.value.suggested_filename)
+
+        page.click("#palikkashot-host [data-action=copy]")
+        page.wait_for_function("() => /Copied/.test(document.getElementById('palikkashot-host').shadowRoot.querySelector('.ps-toast').textContent)")
+
+        page.click("#palikkashot-host [data-action=close]")
+        page.wait_for_selector("#palikkashot-host", state="detached")
+        page.wait_for_selector("[data-testid=demo-launcher]", state="visible")
+        self.assertEqual(page.evaluate(BODY_HASH), before, "the live page must be unchanged")
+
+        # The extension's shortcut works on the demo too, both ways.
+        page.keyboard.press("Alt+Shift+S")
+        page.wait_for_selector("#palikkashot-host .ps-dock")
+        page.keyboard.press("Alt+Shift+S")
+        page.wait_for_selector("#palikkashot-host", state="detached")
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

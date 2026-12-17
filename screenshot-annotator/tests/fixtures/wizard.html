@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Signup wizard</title>
+<style>
+  body { margin: 0; font: 16px/1.5 "DejaVu Sans", sans-serif; color: #1f2937; background: #f3f4f6; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { margin: 8px 0; font-size: 26px; }
+  .card { background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.15); padding: 16px; margin: 16px 0; }
+  .card h2 { margin: 0 0 8px; font-size: 20px; }
+  label { display: block; margin-top: 8px; }
+  input, select, button { font: inherit; }
+  input[type=email], input[type=password] { padding: 4px 8px; border: 1px solid #9ca3af; border-radius: 4px; }
+  button { padding: 4px 14px; }
+  .dialog { position: fixed; left: 340px; top: 120px; width: 320px; background: #fff; border: 1px solid #9ca3af;
+            border-radius: 8px; padding: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+  .dialog h3 { margin: 0 0 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Sign up</h1>
+  <section class="card" id="step1">
+    <h2>Step 1 of 3: Account</h2>
+    <label>Email <input id="email" type="email" name="email"></label>
+    <label>Password <input id="password" type="password" name="password" autocomplete="new-password"></label>
+    <label>Country <select id="country"><option value="">Choose…</option><option value="FI">Finland</option><option value="SE">Sweden</option></select></label>
+    <p><button id="next1" type="button">Next</button></p>
+  </section>
+  <section class="card" id="step2" hidden>
+    <h2>Step 2 of 3: Preferences</h2>
+    <label><input type="checkbox" id="subscribe"> Subscribe</label>
+    <label><input type="radio" name="plan" id="monthly"> Monthly</label>
+    <label><input type="radio" name="plan" id="yearly"> Yearly</label>
+    <p><a href="#terms" id="terms">Terms</a> · <button id="open-settings" type="button">Open settings</button></p>
+    <p><button id="next2" type="button">Next</button></p>
+  </section>
+  <section class="card" id="step3" hidden>
+    <h2>Step 3 of 3: Done</h2>
+    <p><button id="finish" type="button">Finish</button> <a href="app.html" id="full">Full page</a></p>
+  </section>
+  <p id="blank">Plain text that is not interactive.</p>
+</main>
+<div class="dialog" role="dialog" aria-label="Settings" id="dialog" hidden>
+  <h3>Settings</h3>
+  <label>Theme <select id="theme"><option>Light</option><option>Dark</option></select></label>
+  <p><button id="save" type="button">Save</button></p>
+</div>
+<script>
+  // Instrumentation for the recorder tests: every click and key the page itself receives.
+  window.__clicks = {};
+  window.__prevented = [];
+  window.__pageKeys = 0;
+  document.addEventListener("keydown", () => { window.__pageKeys++; });
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[id]");
+    if (t) window.__clicks[t.id] = (window.__clicks[t.id] || 0) + 1;
+    window.__prevented.push(e.defaultPrevented);
+  });
+  function show(n) { for (const i of [1, 2, 3]) document.getElementById("step" + i).hidden = i !== n; }
+  function go(n) { history.pushState({ n }, "", "?step=" + n); show(n); }
+  document.getElementById("next1").addEventListener("click", () => go(2));
+  document.getElementById("next2").addEventListener("click", () => go(3));
+  document.getElementById("open-settings").addEventListener("click", () => { document.getElementById("dialog").hidden = false; });
+  document.getElementById("save").addEventListener("click", () => { document.getElementById("dialog").hidden = true; });
+  addEventListener("popstate", (e) => show((e.state && e.state.n) || 1));
+  history.replaceState({ n: 1 }, "", "?step=1");
+</script>
+</body>
+</html>

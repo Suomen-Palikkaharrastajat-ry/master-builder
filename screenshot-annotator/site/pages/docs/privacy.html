@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Palikkashot docs</title>
+<meta name="description" content="Find personal data, replace it with consistent fake data, or redact it irreversibly.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Privacy</h1>
+<p class="lead">Real screenshots tend to contain real people. Palikkashot finds personal data and replaces it with
+realistic fakes, or destroys it, before the image leaves your browser.</p>
+
+<h2 class="type-h2" id="find">Find personal data</h2>
+<p>The <strong>Find personal data</strong> button marks emails, phone numbers, Finnish personal identity codes
+(HETU, checksum-validated), IBANs (mod-97), card numbers (Luhn), IP addresses, URLs with tokens, sensitive form
+fields, and names in user, author and profile contexts. <em>Fake all</em> replaces every hit.</p>
+<!-- @shot ui-pii | The demo's profile card with every piece of personal data outlined after Find personal data: the name, email, phone number, personal identity code and IBAN -->
+
+<h2 class="type-h2" id="fake">Realistic fake data</h2>
+<p>Fakes have the same shape as the original: a phone number stays a phone number and an IBAN passes its
+checksum. They are seeded by the original value, so the same person gets the same fake name everywhere on the
+page and on every re-capture. <strong>Anonymize</strong> (<kbd>P</kbd>) swaps a single text or field on click.</p>
+<div class="pair">
+<!-- @shot privacy-original | The demo's fictional member profile with name, email, phone, personal identity code and IBAN | Before. -->
+<!-- @shot privacy-anonymized | The same profile after Fake all: a different but realistic name, email, phone number, identity code and IBAN | After <em>Fake all</em>. -->
+</div>
+
+<h2 class="type-h2" id="redact">Redact</h2>
+<p><strong>Redact</strong> (<kbd>X</kbd>) covers an area or (with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click) an element.
+<kbd>[</kbd> cycles the style. The effect is burned into the exported pixels after the detail has been destroyed,
+so it cannot be reversed, and SVG exports contain the page only as pixels.</p>
+<!-- @shot privacy-redact | The profile with the email covered by a solid black box, the phone number pixelated and the identity code blurred, each marked with a numbered step and named in the legend | The three redaction styles: solid, pixelate and blur. -->
+
+<h2 class="type-h2" id="local">Nothing leaves your browser</h2>
+<p>Palikkashot has no server. The snapshot, the fakes and the rendering all happen in the tab; images go to your
+clipboard or Downloads folder. The extension declares that it collects no data.</p>
+<nav class="next" aria-label="Previous and next page"><a href="simplify.html">← Simplify</a><a href="recipes.html">Recipes and CI →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>

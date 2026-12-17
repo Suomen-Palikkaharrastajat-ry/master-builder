@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palikkashot: documentation screenshots that stay useful</title>
+<meta name="description" content="A Chrome and Firefox extension for documentation screenshots: annotate a frozen copy of the page, simplify it to a wireframe, anonymize personal data, and regenerate shots from recipes.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <p class="type-overline">Browser extension · Chrome and Firefox</p>
+        <h1 class="type-display">Palikkashot</h1>
+        <p class="lead">Documentation screenshots that stay useful after the UI changes. Annotate a frozen
+          copy of the page, simplify it to a wireframe, swap personal data for realistic fakes, and
+          regenerate every shot from a recipe.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="{{root}}demo/index.html">Try the live demo</a>
+          <a class="btn" href="#download">Download {{version}}</a>
+        </div>
+      </div>
+      <img class="hero-mark" src="{{root}}logo/palikkashot-128.png" alt="" width="128" height="128">
+    </div>
+  </section>
+
+  <section class="block" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <h2 class="type-h2" id="features-title">What it does</h2>
+      <p>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> or click the toolbar icon. Palikkashot takes a
+        self-contained copy of the page and lays it over the real one. You work on the copy, so the live
+        page is never changed.</p>
+      <div class="grid">
+        <article class="card">
+          <h3 class="type-h4"><span class="stud" aria-hidden="true"></span>Annotate</h3>
+          <p>Rectangles, ellipses, arrows, text labels, numbered LEGO-brick steps, highlighter and spotlight.
+            Ctrl/⌘+click wraps an element or points an arrow at it.</p>
+        </article>
+        <article class="card">
+          <h3 class="type-h4"><span class="stud" aria-hidden="true"></span>Simplify</h3>
+          <p>Wireframe, skeleton text, placeholder media, muted colours. Mark the widget the doc is about
+            with <em>Keep</em> and simplify everything else, so the shot doesn't go stale with every copy change.</p>
+        </article>
+        <article class="card">
+          <h3 class="type-h4"><span class="stud" aria-hidden="true"></span>Privacy</h3>
+          <p>Finds emails, phone numbers, Finnish HETU, IBAN and card numbers and swaps them for consistent
+            fake data. Redactions are burned into the pixels and can't be reversed.</p>
+        </article>
+        <article class="card">
+          <h3 class="type-h4"><span class="stud" aria-hidden="true"></span>Recipes and guides</h3>
+          <p>Save a shot as a recipe anchored to elements and regenerate it headless in CI. Record a
+            step-by-step guide by clicking through the page once.</p>
+        </article>
+      </div>
+      <div class="note">
+        <p><strong>Nothing leaves your browser.</strong> Palikkashot has no server and collects no data.
+          Images go to your clipboard or your Downloads folder.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="download" aria-labelledby="download-title">
+    <div class="wrap">
+      <h2 class="type-h2" id="download-title">Download and install</h2>
+      <p>Palikkashot is not in the Chrome Web Store or on addons.mozilla.org yet. Install it from these
+        packages as a developer extension. Both packages are built from the same source by
+        <a href="https://github.com/Suomen-Palikkaharrastajat-ry/master-builder/blob/main/.github/workflows/palikkashot-pages.yml">this site's CI workflow</a>.</p>
+      <div class="downloads">
+        <article class="card download" id="chrome">
+          <h3 class="type-h3">Chrome, Edge and other Chromium browsers</h3>
+          <a class="btn btn-dark" href="{{root}}download/{{chrome.file}}" download data-bytes="{{chrome.bytes}}">Download {{chrome.file}} <small>({{chrome.size}})</small></a>
+          <ol class="steps">
+            <li><strong>Extract the zip</strong> to a folder you will keep. Chrome can't install a .zip
+              file directly, and it loads the extension from that folder every time it starts.</li>
+            <li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong> (top right).</li>
+            <li>Click <strong>Load unpacked</strong> and select the extracted folder, the one that
+              contains <code>manifest.json</code>.</li>
+            <li>Optional: pin Palikkashot from the puzzle-piece menu.</li>
+          </ol>
+          <p class="type-caption">To update, replace the folder's contents with a newer download and click
+            the reload arrow on the extension's card. Chrome may remind you that developer-mode extensions are enabled.</p>
+          <p class="checksum">SHA-256 <span data-sha256="{{chrome.file}}">{{chrome.sha256}}</span></p>
+        </article>
+        <article class="card download" id="firefox">
+          <h3 class="type-h3">Firefox 140 or later</h3>
+          <a class="btn btn-dark" href="{{root}}download/{{firefox.file}}" download data-bytes="{{firefox.bytes}}">Download {{firefox.file}} <small>({{firefox.size}})</small></a>
+          <ol class="steps">
+            <li>Open <code>about:debugging#/runtime/this-firefox</code>.</li>
+            <li>Click <strong>Load Temporary Add-on…</strong> and pick the downloaded .xpi file.</li>
+          </ol>
+          <div class="note">
+            <p><strong>Temporary:</strong> Firefox removes the add-on when it restarts, because this package is
+              not signed by Mozilla. Load it again after a restart.</p>
+            <p>A signed build that installs permanently (through addons.mozilla.org signing) is a possible
+              follow-up. Until then, Firefox Developer Edition and Nightly can keep unsigned add-ons when
+              <code>xpinstall.signatures.required</code> is set to <code>false</code> in <code>about:config</code>.</p>
+          </div>
+          <p class="checksum">SHA-256 <span data-sha256="{{firefox.file}}">{{firefox.sha256}}</span></p>
+        </article>
+      </div>
+      <p class="type-caption">Checksums are also in <a href="{{root}}download/SHA256SUMS">SHA256SUMS</a>.</p>
+      <h3 class="type-h3">Then</h3>
+      <p>Open any web page and press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> (or click the toolbar icon).
+        Press <kbd>?</kbd> in Palikkashot for all shortcuts, and <kbd>Esc</kbd> to close it.
+        Not ready to install? <a href="{{root}}demo/index.html">Try it on the demo page</a> first.
+        The <a href="{{root}}docs/index.html">docs</a> explain every tool, with screenshots made by Palikkashot itself.</p>
+    </div>
+  </section>
+</main>
+<!-- @include footer -->
+</body>
+</html>

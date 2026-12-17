@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guides and legends · Palikkashot docs</title>
+<meta name="description" content="Record a step-by-step guide by clicking through a page, and label callouts for a legend.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Guides and legends</h1>
+<p class="lead">Press <strong>Record</strong> in the dock and use the page normally. Every click on a button, link,
+checkbox or option, and every field you type into or select from, becomes a step.</p>
+
+<h2 class="type-h2" id="record">Recording</h2>
+<p>While recording, Palikkashot gets out of the way: the page gets every key and click, and a small bar shows the
+step count. Each step is a snapshot taken just before the click, with a numbered marker on the element, a frame
+around its container (or the viewport), and a draft instruction such as "Click <strong>Save</strong>" or
+"Type in <strong>Email</strong>".</p>
+<!-- @shot ui-recording | The recording bar: a red dot, Recording 5 steps, and buttons for the frame mode, Anonymize typed, Stop and Discard -->
+<ul>
+  <li>Typed text never appears in instructions and passwords are never read. With <em>Anonymize typed</em> (on by
+    default) typed values are swapped for fake data in the screenshots.</li>
+  <li>A recording covers one page, including navigation inside a single-page app. A full page load ends it.</li>
+  <li>A guide holds up to 40 steps.</li>
+</ul>
+
+<h2 class="type-h2" id="panel">Review and export</h2>
+<p><em>Stop</em> opens the guide panel: edit, reorder or delete steps, or click a thumbnail to edit that step with
+every tool. <em>Export folder</em> saves <code>guide.md</code>, <code>step-01.png</code> and so on (plus optional
+recipes); <em>Copy Markdown</em> copies the guide text.</p>
+<!-- @shot ui-guide-panel | The guide panel listing five recorded steps with thumbnails and editable instructions: Open Events, Open Sign up, Type in Full name, Type in Email, Click Sign up | The guide recorded on the demo while these docs were built. -->
+<p>The Markdown of that guide, exactly as exported:</p>
+<!-- @snippet guide-example.md -->
+
+<h2 class="type-h2" id="legend">Legends</h2>
+<p>Give numbered steps labels (double-click one, or select it and press <kbd>Enter</kbd>) and turn on
+<em>Frame size ▸ Legend below image</em>. The legend is drawn under the shot in PNG and SVG, and
+<em>Save ▸ Copy legend</em> copies it as Markdown. In a guide, the step marker's label is the step's instruction.</p>
+<!-- @shot guides-legend | The demo's event sign-up form with four numbered steps beside the event, name, email and Sign up controls, and a legend below explaining each | Labelled steps with the legend below the image. -->
+<nav class="next" aria-label="Previous and next page"><a href="recipes.html">← Recipes and CI</a><a href="shortcuts.html">Shortcuts →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>

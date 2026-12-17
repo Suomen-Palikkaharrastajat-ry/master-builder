@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipes and CI · Palikkashot docs</title>
+<meta name="description" content="Save a screenshot as a recipe, regenerate it headless, and check committed screenshots for drift.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Recipes and CI</h1>
+<p class="lead">A recipe is the whole screenshot as data: the URL, viewport, filters, privacy operations and
+annotations, each anchored to an element rather than to pixels. Replay it after a UI change and the callout lands
+on the right button even if the button moved.</p>
+
+<h2 class="type-h2" id="save">Save a recipe</h2>
+<p><em>Save ▸ Save recipe</em> writes a <code>.recipe.json</code> file. Anchors try a test id, then the element id,
+then its role and accessible name, then a CSS path. An excerpt:</p>
+<pre><code>{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/events",
+  "viewport": { "w": 1280, "h": 800 },
+  "filters": [],
+  "ops": [{ "op": "hide", "target": { "testAttr": "data-testid", "testId": "demo-launcher" } }],
+  "annotations": [{
+    "type": "callout", "number": 2, "label": "Sign up opens the form with this event selected",
+    "anchor": { "target": { "tag": "a", "id": "signup-brickdays", "role": "link", "name": "Sign up" }, "mode": "pin" }
+  }],
+  "legend": true
+}</code></pre>
+
+<h2 class="type-h2" id="runner">Regenerate headless</h2>
+<p><code>runner/palikkashot_run.py</code> loads each recipe's page in headless Chromium, injects the same engine
+the extension uses, and writes the image next to the recipe:</p>
+<pre><code>make shots R=docs/shots
+make shots R=docs/shots ARGS="--base-url http://localhost:1234 --format svg --strict"</code></pre>
+<table class="flags">
+  <thead><tr><th scope="col">Flag</th><th scope="col">Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>--base-url URL</code></td><td>Replace the scheme and host of recorded URLs, e.g. production → a local server.</td></tr>
+    <tr><td><code>--strict</code></td><td>Fail when an anchored element cannot be found: a doc screenshot needs attention.</td></tr>
+    <tr><td><code>--freeze-time ISO</code></td><td>Fix <code>Date.now()</code> for pages that show dates or "5 minutes ago".</td></tr>
+    <tr><td><code>--format svg</code></td><td>SVG output with vector annotations.</td></tr>
+  </tbody>
+</table>
+<p>Animations and transitions finish instantly, text carets are hidden and reduced motion is on, so a shot never
+catches an element mid-animation.</p>
+
+<h2 class="type-h2" id="drift">Check screenshots for drift</h2>
+<p>After a UI change, find out which committed screenshots went stale without overwriting them.
+<code>make shots-check R=docs/shots</code> renders every recipe and compares it with the committed image;
+<code>ARGS=--update</code> accepts the changes. Exit status 0 means nothing changed, 1 drift, 2 errors.</p>
+<p>Below, the recipe of the <a href="annotate.html">event cards image</a> is replayed on a changed version of the
+demo, where the Brick Days card moved to the end and its button now says "Register". The numbered steps followed
+their elements:</p>
+<div class="pair">
+<!-- @shot annotate-events | The event cards before the change, with Brick Days first and its Sign up button framed | Committed image. -->
+<!-- @shot drift-after | The event cards after the change: Brick Days is now the last card, its button says Register, and the rectangle and numbered steps moved with it | Replayed after the UI change. -->
+</div>
+<!-- @shot drift-diff | The drift diff image: the old image dimmed, with every changed pixel in magenta | <code>annotate-events.diff.png</code>: changed pixels in magenta. -->
+<p>The report also has <code>report.json</code> and a <code>summary.md</code> ready for a pull request comment
+(and for the GitHub Actions job summary):</p>
+<!-- @snippet drift-summary.md -->
+
+<h2 class="type-h2" id="ci">In CI</h2>
+<p>These docs are built that way: <a href="https://github.com/Suomen-Palikkaharrastajat-ry/master-builder/tree/main/screenshot-annotator/site/shots">committed recipes</a>
+are rendered with <code>--strict</code> against the demo on every deploy, so a change to the demo that breaks an
+anchor fails the build. Rendering differs between machines (fonts, hinting), so generate baselines in the same
+environment that checks them.</p>
+<nav class="next" aria-label="Previous and next page"><a href="privacy.html">← Privacy</a><a href="guides.html">Guides and legends →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>

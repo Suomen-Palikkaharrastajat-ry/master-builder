@@ -1,0 +1,91 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/members",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 332,
+    "y": 97,
+    "w": 824,
+    "h": 619.9375,
+    "target": {
+      "tag": "main",
+      "id": "main",
+      "role": "main",
+      "name": "Members Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@ex",
+      "css": "#main"
+    },
+    "pad": 20
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": true,
+  "filters": [
+    "wireframe"
+  ],
+  "keep": [
+    {
+      "tag": "article",
+      "testAttr": "data-testid",
+      "testId": "member-list",
+      "name": "Active members 4 NameTownEmailSets Aino EsimerkkiBricktonaino.esimerkki@example.",
+      "css": "#main > section:nth-of-type(1) > article:nth-of-type(2)"
+    }
+  ],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "callout",
+      "cx": 352,
+      "cy": 401,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 1,
+      "label": "Marked Keep: stays detailed",
+      "anchor": {
+        "target": {
+          "tag": "article",
+          "testAttr": "data-testid",
+          "testId": "member-list",
+          "name": "Active members 4 NameTownEmailSets Aino EsimerkkiBricktonaino.esimerkki@example.",
+          "css": "#main > section:nth-of-type(1) > article:nth-of-type(2)"
+        },
+        "ref": {
+          "x": 352,
+          "y": 401,
+          "w": 784,
+          "h": 279.9375
+        },
+        "mode": "pin"
+      }
+    }
+  ]
+}

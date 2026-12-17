@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started · Palikkashot docs</title>
+<meta name="description" content="How Palikkashot works: a frozen copy of the page, the dock, and getting images out.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Getting started</h1>
+<p class="lead">Palikkashot turns the page you are looking at into a documentation screenshot that you can
+annotate, simplify and anonymize, and regenerate later when the UI changes.</p>
+<p>Every image in these docs was made by Palikkashot itself, from the <a href="../demo/index.html">live demo</a>, when
+this site was built. Nothing here was captured by hand.</p>
+
+<h2 class="type-h2" id="install">Install or try</h2>
+<ul>
+  <li><a href="../index.html#download">Download</a> the Chrome or Firefox package and load it as a developer extension.</li>
+  <li>Or open the <a href="../demo/index.html">live demo</a>, which runs the same code without installing anything.</li>
+</ul>
+
+<h2 class="type-h2" id="open">Open it on a page</h2>
+<p>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> or click the toolbar icon. Palikkashot takes a
+<strong>snapshot</strong>: a self-contained copy of the page with all styles inlined, laid exactly over the real
+page. Everything you do happens on that copy, so the live page, its form values and scroll positions are never
+changed. Press <kbd>Esc</kbd> (or the × in the dock) to close it.</p>
+<!-- @shot ui-stage | The demo club portal with Palikkashot open: the dock at the top, the frozen copy of the page below, and the status bar at the bottom | Palikkashot open on the demo. The dashed outline is the export frame. -->
+
+<h2 class="type-h2" id="dock">The dock</h2>
+<p>All tools sit in the dock. Drag it by its grip if it covers something. Every tool has a single-letter key (see
+<a href="shortcuts.html">Shortcuts</a>).</p>
+<!-- @shot ui-dock | The Palikkashot dock with nine numbered callouts and a legend naming each group of buttons | This image is a Palikkashot recipe too: numbered callouts on a screenshot of the dock, with the legend below. -->
+
+<h2 class="type-h2" id="output">Getting the image out</h2>
+<ul>
+  <li><strong>Copy</strong> (<kbd>Ctrl</kbd>+<kbd>C</kbd>) puts a PNG on the clipboard.</li>
+  <li><strong>Save</strong>: PNG (<kbd>Ctrl</kbd>+<kbd>S</kbd>), or SVG (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>)
+    where annotations stay vectors over the page image. The save menu also saves and loads <a href="recipes.html">recipes</a>.</li>
+  <li><strong>Frame</strong> (<kbd>C</kbd>) sets what is exported: the visible area, the full page (rendered in
+    one pass, without scroll stitching or repeated sticky headers), an element, or a fixed size. The output scale
+    (1×, 2×, 3×) does not depend on your display. The border option adds padding, rounded corners and a shadow,
+    as used throughout these docs.</li>
+  <li><strong>Retake</strong> lets you use the live page again (open a menu, fill in a form) and snapshot it
+    once more. All annotations are re-anchored to their elements.</li>
+</ul>
+<div class="pair">
+<!-- @shot ui-menu-size | The frame size menu: visible area, full page, element, fixed sizes, output scale, border and legend options -->
+<!-- @shot ui-menu-save | The save menu: PNG, SVG, save and load recipes, and copy legend -->
+</div>
+<p>Palikkashot remembers your annotations per page and offers to restore them the next time you open it there.</p>
+<nav class="next" aria-label="Previous and next page"><span></span><a href="annotate.html">Annotate →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>
