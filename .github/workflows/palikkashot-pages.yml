@@ -1,0 +1,140 @@
+name: Palikkashot site
+
+# Tests the Palikkashot extension (screenshot-annotator/), builds its packages and website
+# (landing page, downloads, live demo) and deploys the site to this repo's GitHub Pages:
+# https://suomen-palikkaharrastajat-ry.github.io/master-builder/
+#
+# Pull requests run lint, test and build only. Deploys happen from main (the github-pages
+# environment only accepts main).
+#
+# Python + Playwright come from pip, not Nix (same reasoning as deploy-content.yml: a plain
+# Debian toolchain for the Pages build). Both versions are pinned below.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "screenshot-annotator/**"
+      - "public/fonts/**"
+      - "public/logo/**"
+      - ".github/workflows/palikkashot-pages.yml"
+  pull_request:
+    paths:
+      - "screenshot-annotator/**"
+      - "public/fonts/**"
+      - "public/logo/**"
+      - ".github/workflows/palikkashot-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PLAYWRIGHT_VERSION: "1.64.0"
+  WEB_EXT_VERSION: "10.8.0"
+  PYTHON_VERSION: "3.12"
+
+defaults:
+  run:
+    working-directory: screenshot-annotator
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Firefox rules for the extension sources (tests, runner and site are ignored by the target).
+      - name: web-ext lint
+        run: make lint WEB_EXT="npx --yes web-ext@${WEB_EXT_VERSION}"
+
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # If pip Chromium cannot load the unpacked extension, the e2e suite is skipped with the
+      # reason in the log and a warning annotation instead of failing. See tests/test_extension_e2e.py.
+      PS_E2E: optional
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Restore Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-chromium
+
+      # --with-deps installs the system libraries even when the browser came from the cache.
+      # The engine fixtures render with DejaVu Sans.
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install "playwright==${PLAYWRIGHT_VERSION}"
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+
+      - name: Run tests (engine, stage, extension e2e, site)
+        run: make test PYTHON=python
+
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Restore Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-chromium
+
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install "playwright==${PLAYWRIGHT_VERSION}"
+          python -m playwright install --with-deps chromium
+
+      - name: Build packages and site
+        run: make site
+
+      # The exact folder that gets deployed, served under the /master-builder/ prefix.
+      - name: Check the built site
+        working-directory: screenshot-annotator/tests
+        run: PS_SITE_DIR=../_site python -m unittest -v test_site
+
+      - name: Configure Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      # On pull requests this is only a downloadable artifact (github-pages) for review.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: screenshot-annotator/_site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

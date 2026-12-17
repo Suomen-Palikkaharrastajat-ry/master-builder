@@ -1,4 +1,12 @@
-"""End-to-end: the real unpacked MV3 extension in headless Chromium."""
+"""End-to-end: the real unpacked MV3 extension in headless Chromium.
+
+PS_E2E controls what happens when Chromium cannot load the unpacked extension at all:
+- `require` (default): the suite fails.
+- `optional`: the suite is skipped with the launch error as the reason, also printed as a GitHub Actions
+  warning annotation, so a skip is never silent. Failures after the extension has loaded always fail.
+"""
+import os
+import sys
 import tempfile
 import time
 import unittest
@@ -18,17 +26,33 @@ class ExtensionE2ETest(unittest.TestCase):
         cls._srv3, cls.nocors = start_server(cors=False)  # cross-origin, no CORS headers
         cls._tmp = tempfile.TemporaryDirectory()
         ext = str(ROOT)
-        cls.ctx = cls._pw.chromium.launch_persistent_context(
-            cls._tmp.name, channel="chromium", headless=True, accept_downloads=True,
-            viewport={"width": 1000, "height": 700}, device_scale_factor=1,
-            args=LAUNCH_ARGS + [f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
-        cls.sw = cls.ctx.service_workers[0] if cls.ctx.service_workers else cls.ctx.wait_for_event("serviceworker", timeout=15000)
+        cls.ctx = None
+        try:
+            cls.ctx = cls._pw.chromium.launch_persistent_context(
+                cls._tmp.name, channel="chromium", headless=True, accept_downloads=True,
+                viewport={"width": 1000, "height": 700}, device_scale_factor=1,
+                args=LAUNCH_ARGS + [f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
+            cls.sw = cls.ctx.service_workers[0] if cls.ctx.service_workers else cls.ctx.wait_for_event("serviceworker", timeout=15000)
+        except Exception as err:  # noqa: BLE001 - decide below whether this may skip
+            mode = os.environ.get("PS_E2E", "require")
+            cls._cleanup()
+            if mode != "optional":
+                raise
+            first = (str(err).strip().splitlines() or [type(err).__name__])[0]
+            reason = f"PS_E2E=optional: Chromium could not load the unpacked extension: {first}"
+            print(f"::warning title=Extension e2e skipped::{reason}", file=sys.stdout, flush=True)
+            raise unittest.SkipTest(reason) from err
         cls.ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=cls.base)
         cls.sw.evaluate("chrome.storage.local.set({ settings: { saveAs: false, tool: 'rect' } })")
 
     @classmethod
     def tearDownClass(cls):
-        cls.ctx.close()
+        cls._cleanup()
+
+    @classmethod
+    def _cleanup(cls):
+        if cls.ctx is not None:
+            cls.ctx.close()
         cls._pw.stop()
         cls._srv.shutdown()
         cls._srv3.shutdown()

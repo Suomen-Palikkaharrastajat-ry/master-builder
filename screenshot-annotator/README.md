@@ -3,6 +3,9 @@
 A browser extension (Chrome and Firefox, Manifest V3) for documentation screenshots that stay
 useful after the UI changes.
 
+**Website, downloads and live demo:** https://suomen-palikkaharrastajat-ry.github.io/master-builder/
+(try it without installing: https://suomen-palikkaharrastajat-ry.github.io/master-builder/demo/index.html).
+
 Press **Alt+Shift+S** (or click the toolbar icon). The page is **snapshotted**: a self-contained
 copy with all styles inlined appears over the real page. All further work happens on that copy,
 so the live page is never modified.
@@ -139,7 +142,8 @@ make shots-check R=docs/shots PYTHON="nix shell --impure --expr 'with builtins.g
 The commands above were checked locally: `runner/palikkashot_run.py --help` runs this way. The
 Python package and the browsers come from the same nixpkgs, so their versions match.
 
-Example GitHub Actions job. It is **untested** and is not wired into any workflow. It uses this
+Example GitHub Actions job for a site's doc screenshots. It is **untested** and is not wired into any
+workflow (the extension's own CI, `palikkashot-pages.yml`, installs Playwright with pip instead). It uses this
 repo family's `setup-nix` composite action and assumes the site under test is already being
 served on port 1234:
 
@@ -179,6 +183,7 @@ served on port 1234:
 | `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads |
 | `runner/` | Headless recipe runner |
 | `tests/` | `unittest` + Playwright suites and fixtures |
+| `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app. Built into `_site/` |
 
 ## Development
 
@@ -186,7 +191,18 @@ served on port 1234:
 make test          # all suites in headless Chromium (playwright-python, from nixpkgs)
 make lint          # web-ext lint
 make dist          # web-ext-artifacts/palikkashot-<v>.xpi and -chrome.zip
+make site          # the website into _site/ (packages, landing page, live demo)
+make site-serve    # preview it at http://127.0.0.1:8000/master-builder/
 ```
+
+The site is deployed to GitHub Pages by `.github/workflows/palikkashot-pages.yml` on every push to `main`
+that touches this folder. That workflow also runs `make lint` and `make test` (Python and Playwright from
+pip, pinned in the workflow). CI sets `PS_E2E=optional`: if that Chromium cannot load the unpacked
+extension, the end-to-end suite is skipped with the launch error as the reason and a warning annotation.
+Locally the default is `PS_E2E=require`, so the same problem fails. `tests/test_site.py` builds the site, serves it under the same
+`/master-builder/` prefix as Pages, checks every link and download, and opens Palikkashot on the demo.
+The demo loads the extension's content scripts directly (in `CONTENT_FILES` order, without `ui/main.js`),
+so `platform.js` uses its web fallbacks: localStorage, `<a download>` and no viewport photo.
 
 - Chrome: `chrome://extensions` → Developer mode → *Load unpacked* → this folder.
 - Firefox (140+): `about:debugging` → *This Firefox* → *Load Temporary Add-on* → `manifest.json`.

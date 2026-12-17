@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brickton Brick Club · member portal (Palikkashot demo)</title>
+<meta name="description" content="A fictional club portal to try Palikkashot on, without installing the extension.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/demo.css">
+<!-- Palikkashot runs straight from the page here, with the same scripts in the same order as the extension. -->
+<!-- @scripts -->
+<script src="{{root}}assets/demo.js" defer></script>
+<script src="{{root}}assets/launch.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="demo-banner" role="note" data-testid="demo-banner">
+  <p><strong>Demo:</strong> a fictional club portal. Every name, number and address on this page is made up.
+    <a href="{{root}}index.html">Back to the Palikkashot site</a></p>
+</div>
+
+<header class="app-bar">
+  <a class="app-brand" href="#/members"><span class="brick" aria-hidden="true"></span>Brickton Brick Club</a>
+  <div class="app-user" data-testid="current-user">
+    <img class="avatar avatar-sm" src="{{root}}assets/avatars/aino.svg" alt="">
+    <span class="user-name">Aino Esimerkki</span>
+  </div>
+</header>
+
+<div class="app">
+  <nav class="app-nav" aria-label="Portal">
+    <a href="#/members" data-route="members">Members</a>
+    <a href="#/events" data-route="events">Events</a>
+    <a href="#/signup" data-route="signup">Event sign-up</a>
+    <a href="#/settings" data-route="settings">Settings</a>
+  </nav>
+
+  <main id="main" class="app-main" tabindex="-1">
+    <section data-view="members" aria-labelledby="members-title">
+      <h1 id="members-title" class="type-h1">Members</h1>
+      <article class="panel profile" id="profile" data-testid="profile-card">
+        <img class="avatar" src="{{root}}assets/avatars/aino.svg" alt="Avatar of Aino Esimerkki" width="96" height="96">
+        <div>
+          <h2 class="type-h3"><span class="user-name">Aino Esimerkki</span></h2>
+          <p class="muted">Club secretary · member since 2019</p>
+          <dl class="facts">
+            <dt>Email</dt><dd id="contact-email">aino.esimerkki@example.org</dd>
+            <dt>Phone</dt><dd id="contact-phone">+358 40 123 4567</dd>
+            <dt>Personal ID</dt><dd id="hetu">150384-934W</dd>
+            <dt>Fee account</dt><dd id="iban">FI21 1234 5600 0007 85</dd>
+          </dl>
+        </div>
+      </article>
+
+      <article class="panel" data-testid="member-list">
+        <h2 class="type-h4">Active members <span class="pill">4</span></h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Town</th><th scope="col">Email</th><th scope="col">Sets</th></tr></thead>
+            <tbody>
+              <tr><td><img class="avatar avatar-xs" src="{{root}}assets/avatars/aino.svg" alt=""> Aino Esimerkki</td><td>Brickton</td><td>aino.esimerkki@example.org</td><td>214</td></tr>
+              <tr><td><img class="avatar avatar-xs" src="{{root}}assets/avatars/veikko.svg" alt=""> Veikko Testinen</td><td>Studville</td><td>veikko.testinen@example.org</td><td>87</td></tr>
+              <tr><td><img class="avatar avatar-xs" src="{{root}}assets/avatars/kaisa.svg" alt=""> Kaisa Kuvitelma</td><td>Brickton</td><td>kaisa.kuvitelma@example.com</td><td>352</td></tr>
+              <tr><td><img class="avatar avatar-xs" src="{{root}}assets/avatars/ilmari.svg" alt=""> Ilmari Malli</td><td>Plate Harbour</td><td>ilmari.malli@example.net</td><td>41</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section data-view="events" aria-labelledby="events-title" hidden>
+      <h1 id="events-title" class="type-h1">Events</h1>
+      <div class="cards">
+        <article class="panel event" data-testid="event-brickdays">
+          <p class="type-overline">Sat 14 March 2026 · Brickton Library</p>
+          <h2 class="type-h3">Brick Days 2026</h2>
+          <p>Our yearly public exhibition: city layouts, a Great Ball Contraption and a kids' building corner.</p>
+          <a class="btn btn-primary" href="#/signup" data-event="brickdays">Sign up</a>
+        </article>
+        <article class="panel event" data-testid="event-buildnight">
+          <p class="type-overline">Thu 2 April 2026 · Club room</p>
+          <h2 class="type-h3">Build night: modular buildings</h2>
+          <p>Bring your half-finished modular. Coffee and a parts-sorting table provided.</p>
+          <a class="btn" href="#/signup" data-event="buildnight">Sign up</a>
+        </article>
+        <article class="panel event" data-testid="event-swap">
+          <p class="type-overline">Sun 19 April 2026 · Studville Youth Centre</p>
+          <h2 class="type-h3">Parts swap meet</h2>
+          <p>Trade bulk parts and minifigures. Tables are free for members.</p>
+          <a class="btn" href="#/signup" data-event="swap">Sign up</a>
+        </article>
+      </div>
+    </section>
+
+    <section data-view="signup" aria-labelledby="signup-title" hidden>
+      <h1 id="signup-title" class="type-h1">Event sign-up</h1>
+      <form class="panel form" id="signup-form" data-testid="signup-form" novalidate>
+        <label for="su-event">Event</label>
+        <select id="su-event" name="event">
+          <option value="brickdays">Brick Days 2026 (14 March)</option>
+          <option value="buildnight">Build night (2 April)</option>
+          <option value="swap">Parts swap meet (19 April)</option>
+        </select>
+        <label for="su-name">Full name</label>
+        <input id="su-name" name="fullname" autocomplete="name" required>
+        <label for="su-email">Email</label>
+        <input id="su-email" name="email" type="email" autocomplete="email" required>
+        <label for="su-phone">Phone</label>
+        <input id="su-phone" name="phone" type="tel" autocomplete="tel">
+        <fieldset>
+          <legend>I'm coming as</legend>
+          <label class="check"><input type="radio" name="role" value="visitor" checked> Visitor</label>
+          <label class="check"><input type="radio" name="role" value="exhibitor"> Exhibitor</label>
+          <label class="check"><input type="radio" name="role" value="volunteer"> Volunteer</label>
+        </fieldset>
+        <label for="su-table">Table space for my layout</label>
+        <select id="su-table" name="table">
+          <option value="">None</option>
+          <option value="1">1 table (80 × 160 cm)</option>
+          <option value="2">2 tables</option>
+          <option value="3">3 tables or more</option>
+        </select>
+        <label for="su-notes">Notes for the organisers</label>
+        <textarea id="su-notes" name="notes" rows="3"></textarea>
+        <label class="check"><input type="checkbox" id="su-news" name="newsletter"> Send me the club newsletter</label>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" id="su-submit">Sign up</button>
+          <a class="btn" href="#/events">Cancel</a>
+        </div>
+        <p class="form-message" id="su-message" role="status" hidden></p>
+      </form>
+    </section>
+
+    <section data-view="settings" aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title" class="type-h1">Settings</h1>
+      <form class="panel form" id="settings-form" data-testid="settings-form">
+        <label for="st-name">Display name</label>
+        <input id="st-name" name="fullname" value="Aino Esimerkki" autocomplete="name">
+        <label for="st-email">Email</label>
+        <input id="st-email" name="email" type="email" value="aino.esimerkki@example.org" autocomplete="email">
+        <label for="st-phone">Phone</label>
+        <input id="st-phone" name="phone" type="tel" value="040 765 4321" autocomplete="tel">
+        <fieldset>
+          <legend>Notifications</legend>
+          <label class="check"><input type="checkbox" name="n-events" checked> New events</label>
+          <label class="check"><input type="checkbox" name="n-swap"> Swap meet reminders</label>
+        </fieldset>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Save settings</button>
+        </div>
+        <p class="form-message" id="st-message" role="status" hidden></p>
+      </form>
+    </section>
+  </main>
+</div>
+
+<aside class="demo-launcher" data-testid="demo-launcher" aria-label="Palikkashot demo">
+  <button class="btn btn-dark" type="button" id="try-palikkashot" aria-keyshortcuts="Alt+Shift+S">
+    <img src="{{root}}logo/palikkashot-128.png" alt="" width="24" height="24">Try Palikkashot
+  </button>
+  <p>or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>. Runs in this tab only; nothing is uploaded.</p>
+  <p class="launcher-more">Exporting a guide folder saves several files, so allow multiple downloads if the browser asks.</p>
+  <p class="launcher-error" id="launcher-error" role="alert" hidden></p>
+</aside>
+</body>
+</html>

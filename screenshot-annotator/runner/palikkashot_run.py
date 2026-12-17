@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,17 +29,9 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import drift  # noqa: E402
+from extension_files import content_files  # noqa: E402  (tests/helpers.py imports it from here)
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def content_files() -> list[str]:
-    """Extension content scripts in load order. background.js CONTENT_FILES is the single source."""
-    src = (ROOT / "background.js").read_text(encoding="utf-8")
-    m = re.search(r"const CONTENT_FILES = \[(.*?)\];", src, re.S)
-    if not m:
-        raise RuntimeError("CONTENT_FILES not found in background.js")
-    return re.findall(r'"([^"]+)"', m.group(1))
 
 
 ENGINE = [f.removeprefix("engine/") for f in content_files() if f.startswith("engine/")]
