@@ -285,8 +285,13 @@ class SiteTest(unittest.TestCase):
         for doc in DOCS:
             page = self.open(f"docs/{doc}.html")
             figures = page.locator("figure.shot").count()
-            images = page.evaluate("""() => [...document.querySelectorAll('figure.shot img')].map(i =>
-                ({ src: i.src, alt: i.alt, ok: i.complete && i.naturalWidth > 0 }))""")
+            # Docs images are loading="lazy" (they don't block `load`); force and await each one, which
+            # matters over a real network (PS_SITE_URL).
+            images = page.evaluate("""async () => Promise.all([...document.querySelectorAll('figure.shot img')].map(async (i) => {
+                i.loading = 'eager';
+                try { await i.decode(); } catch (_) { /* reported via ok below */ }
+                return { src: i.src, alt: i.alt, ok: i.complete && i.naturalWidth > 0 };
+              }))""")
             placeholders = page.locator(".shot-placeholder").count()
             if FULL:
                 self.assertEqual(placeholders, 0, f"{doc}: placeholders left in a full build")
