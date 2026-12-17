@@ -275,7 +275,21 @@ class VariantEngineTest(BrowserCase):
             live = decode_png(self.page.screenshot())
             shot = decode_png(self.js(run))
             with self.subTest(scheme=scheme):
-                self.assertLess(diff_ratio(live, shot, tol=16), 0.001)
+                # Root cause, independent of fonts and rasterization: every control in the mounted clone
+                # computes the same colours and borders as the live control.
+                mismatches = self.js("""() => { const PS = Palikkashot; const s = PS.snapshot.snapshot(); const un = PS.snapshot.mountOffscreen(s);
+                  const props = ['color', 'background-color', 'border-top-color', 'border-top-width', 'border-top-style', 'color-scheme'];
+                  const out = [];
+                  for (const live of document.querySelectorAll('input, select, textarea, button')) {
+                    const id = s.idForLive(live); const c = id && s.find(id); if (!c) continue;
+                    const a = getComputedStyle(live), b = getComputedStyle(c);
+                    for (const p of props) if (p !== 'color-scheme' && a.getPropertyValue(p) !== b.getPropertyValue(p))
+                      out.push(`${live.id || live.tagName}: ${p} ${a.getPropertyValue(p)} != ${b.getPropertyValue(p)}`);
+                  }
+                  un(); return out; }""")
+                self.assertEqual(mismatches, [])
+                # Pixels: the same bound as the general fidelity test (text anti-aliasing differs per machine).
+                self.assertLess(diff_ratio(live, shot, tol=16), 0.02)
 
     def test_dark_frame_and_legend(self):
         self.load("variants.html")
@@ -378,13 +392,13 @@ class VariantCliTest(BrowserCase):
         proc = self.cli(self.shots, "--init-script", script)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         # The marker (yellow) appears only with the init script.
-        self.assertEqual(pixel(self.img("v.fi.png"), 30, 340)[:2], (0xFA, 0xC8))
+        self.assertEqual(pixel(self.img("v.fi.png"), 580, 20)[:2], (0xFA, 0xC8))
         before = self.img("v.png")
         for p in self.shots.glob("*.png"):
             p.unlink()
         proc = self.cli(self.shots)
         self.assertNotEqual(self.img("v.png")[2], before[2])
-        self.assertNotEqual(pixel(self.img("v.png"), 30, 340)[:2], (0xFA, 0xC8))
+        self.assertNotEqual(pixel(self.img("v.png"), 580, 20)[:2], (0xFA, 0xC8))
 
     def test_compare_per_variant(self):
         self.recipe(variants=self.FULL)

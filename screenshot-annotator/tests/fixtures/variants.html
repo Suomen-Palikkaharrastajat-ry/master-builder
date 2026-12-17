@@ -14,7 +14,8 @@
   .panel { background: var(--panel); padding: 16px; border-radius: 8px; width: 420px; }
   .scroller { height: 80px; overflow: auto; border: 1px solid #9ca3af; margin-top: 12px; }
   #marker[hidden] { display: none; }
-  #marker { display: inline-block; padding: 4px 8px; background: #fac80a; color: #05131d; }
+  /* Pinned to the top-right corner so its pixel position never depends on font metrics. */
+  #marker { position: fixed; top: 0; right: 0; width: 40px; height: 40px; background: #fac80a; color: #05131d; }
 </style>
 <script>
   // A site that keeps its theme in localStorage (read before first paint).
