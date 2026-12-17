@@ -78,6 +78,8 @@
       this.palette = null;      // team palette (else PS.COLORS)
       this.presets = [];        // the user's own setups
       this.framePad = 16;       // padding for Ctrl/⌘+click framing (setups may change it)
+      this.variantDark = false; // Save ▸ Recipe variants: the runner also renders a dark image
+      this.variantLangs = null; // … and these languages ("en, fi"); null → the page's language
       this._insetCache = new Map();  // preview key → { url } (blob URLs of inset previews)
       this._insetLast = new Map();   // inset id → { url, privacy } of the last preview (see _insetPreviews)
       this._insetQueue = new Map();
@@ -645,6 +647,12 @@
       this._on(this.dockEl, "pointerdown", (e) => this._onGrip(e));
       this._on(this.menuEl, "click", (e) => this._onMenuClick(e));
       this._on(this.menuEl, "keydown", (e) => this._onMenuKeyDown(e));
+      this._on(this.menuEl, "input", (e) => {
+        if (e.target.dataset && e.target.dataset.variantLangs !== undefined) this.variantLangs = e.target.value;
+      });
+      this._on(this.menuEl, "change", (e) => {
+        if (e.target.dataset && e.target.dataset.variantLangs !== undefined) this._saveSettings();
+      });
       for (const type of ["keyup", "keypress"]) {
         this._on(this.menuEl, type, (e) => { if (e.target.dataset && e.target.dataset.psInput !== undefined) e.stopPropagation(); });
         this._on(this.dialogEl, type, (e) => e.stopPropagation());
@@ -1228,6 +1236,7 @@
           insetZoom: this.insetZoom, insetShape: this.insetShape, insetConnector: this.insetConnector, textSize: this.textSize,
           textColor: this.textColor, calloutColor: this.calloutColor, highlightColor: this.highlightColor,
           calloutSize: this.lastCalloutSize || null, style: this.teamStyle,
+          variantDark: this.variantDark, variantLangs: this.variantLangs,
         });
       });
     }
@@ -1371,6 +1380,11 @@
           item(`data-save="recipe"`, "Save recipe (.json)", "Re-generate this shot later, also headless in CI") +
           item(`data-save="load"`, "Load recipe…") +
           item(`data-save="copy-recipe"`, "Copy recipe to clipboard") +
+          `<h4>Recipe variants</h4>` +
+          item(`data-variant-dark="1"`, "Also dark", "The headless runner renders a dark-mode image too", this.variantDark) +
+          `<div class="ps-row" style="color:#9CA3AF">Languages, e.g. en, fi. With several, translate the labels in the recipe JSON (i18n).</div>` +
+          `<div class="ps-row"><input class="ps-field" data-ps-input data-variant-langs maxlength="60" aria-label="Recipe languages" ` +
+          `placeholder="en, fi" value="${escapeXml(this._variantLangsText())}"></div>` +
           `<h4>Legend</h4>` +
           item(`data-save="legend"`, "Copy legend (Markdown)", "Numbered list of callout labels") +
           `<h4>Options</h4>` +
@@ -1460,6 +1474,7 @@
       if (d.calloutLabel) { this._closeMenu(); const sel = this._selectedAnnotation(); if (sel && sel.type === "callout") this._editLabel(sel); return; }
       if (d.legend) { this.commit("Legend", (s) => { s.legend = !s.legend; }); this._refreshMenu(); return; }
       if (d.saveas) { this.saveAs = !this.saveAs; this._saveSettings(); this._refreshMenu(); return; }
+      if (d.variantDark) { this.variantDark = !this.variantDark; this._saveSettings(); this._refreshMenu(); return; }
       if (d.save) { this._closeMenu(); if (d.save === "load") this.pickRecipe(); else if (d.save === "copy-recipe") this.copyRecipe(); else if (d.save === "legend") this.copyLegend(); else this.save(d.save); return; }
       if (d.pii) {
         this._closeMenu();
@@ -1494,6 +1509,11 @@
       const t = e.target;
       if (!t || !t.dataset || t.dataset.psInput === undefined) return;
       e.stopPropagation(); // typed text never reaches the page
+      if (t.dataset.variantLangs !== undefined) {
+        if (e.key === "Enter") e.preventDefault();
+        else if (e.key === "Escape") { e.preventDefault(); this._closeMenu(); }
+        return;
+      }
       if (e.key === "Enter") { e.preventDefault(); this._saveSetupFromField(); }
       else if (e.key === "Escape") { e.preventDefault(); this._namingSetup = false; this._refreshMenu(); }
     }
@@ -1645,7 +1665,7 @@
       try {
         const base = `${PS.slug(this.scene.title || location.hostname)}-${PS.timestamp()}`;
         if (format === "recipe") {
-          const json = JSON.stringify(PS.recipe.fromState(this.scene, this.state), null, 2);
+          const json = JSON.stringify(this.recipe(), null, 2);
           await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, `palikkashot/${base}.recipe.json`, this.saveAs);
           return;
         }
@@ -1674,8 +1694,19 @@
         () => { this.toast("Copy failed.", "error", 2000); return false; });
     }
 
+    /** The recipe for Save / Copy recipe, with the variants chosen in the Save menu (and an i18n skeleton). */
+    recipe() {
+      const langs = this._variantLangsText().split(/[\s,;]+/).filter(Boolean)
+        .map((l) => l.replace(/^([A-Za-z]{2,3})(?:[-_]([A-Za-z]{2}))?$/, (_, a, b) => a.toLowerCase() + (b ? `-${b.toUpperCase()}` : "")));
+      return PS.recipe.withVariants(PS.recipe.fromState(this.scene, this.state), { dark: this.variantDark, langs, defaultLang: pageLang() });
+    }
+
+    _variantLangsText() {
+      return this.variantLangs !== null ? this.variantLangs : pageLang();
+    }
+
     copyRecipe() {
-      const json = JSON.stringify(PS.recipe.fromState(this.scene, this.state), null, 2);
+      const json = JSON.stringify(this.recipe(), null, 2);
       navigator.clipboard.writeText(json).then(() => this.toast("Recipe copied.", "success", 1500),
         () => this.toast("Copy failed.", "error", 2000));
     }
@@ -1694,6 +1725,10 @@
 
     loadRecipe(recipe) {
       const { state, warnings } = PS.recipe.toState(this.scene, recipe);
+      if (state.variants) {
+        this.variantDark = Array.isArray(state.variants.schemes) && state.variants.schemes.includes("dark");
+        if (Array.isArray(state.variants.langs)) this.variantLangs = state.variants.langs.filter((l) => typeof l === "string").join(", ");
+      }
       state.salt = recipe.salt || this.state.salt;
       this.commit("Load recipe", (s) => Object.assign(s, state, { frame: state.frame || s.frame }));
       this.toast(warnings.length ? `Restored with ${warnings.length} warning(s): ${warnings[0]}` : "Restored.", warnings.length ? "info" : "success", 4000);
@@ -2394,7 +2429,15 @@
     if (PS.annotations.REDACT_STYLES.includes(s.redactStyle)) out.redactStyle = s.redactStyle;
     if (s.textBg !== undefined) out.textBg = s.textBg;
     if (s.dockPos && typeof s.dockPos.left === "string") out.dockPos = s.dockPos;
+    if (typeof s.variantDark === "boolean") out.variantDark = s.variantDark;
+    if (typeof s.variantLangs === "string") out.variantLangs = s.variantLangs.slice(0, 60);
     return out;
+  }
+
+  /** The live page's language (primary subtag of <html lang>), or "". */
+  function pageLang() {
+    const l = (document.documentElement.getAttribute("lang") || "").split(/[-_]/)[0].toLowerCase();
+    return /^[a-z]{2,3}$/.test(l) ? l : "";
   }
 
   function randomSalt() {

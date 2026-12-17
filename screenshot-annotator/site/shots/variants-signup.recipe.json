@@ -1,0 +1,160 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/signup",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 340,
+    "y": 157,
+    "w": 644,
+    "h": 969,
+    "target": {
+      "tag": "form",
+      "id": "signup-form",
+      "testAttr": "data-testid",
+      "testId": "signup-form",
+      "name": "Event Brick Days 2026 (14 March) Build night (2 April) Parts swap meet (19 April",
+      "css": "#signup-form"
+    },
+    "pad": 56,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": true,
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "callout",
+      "cx": 937.2753254019487,
+      "cy": 252,
+      "number": 1,
+      "r": 26,
+      "color": "#FAC80A",
+      "label": "Choose the event",
+      "anchor": {
+        "target": {
+          "tag": "select",
+          "id": "su-event",
+          "role": "combobox",
+          "name": "Event",
+          "css": "#su-event"
+        },
+        "ref": {
+          "x": 373,
+          "y": 230,
+          "w": 534,
+          "h": 44
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "callout",
+      "cx": 937.2753254019487,
+      "cy": 340,
+      "number": 2,
+      "r": 26,
+      "color": "#FAC80A",
+      "label": "Your full name",
+      "anchor": {
+        "target": {
+          "tag": "input",
+          "id": "su-name",
+          "role": "textbox",
+          "name": "Full name",
+          "css": "#su-name"
+        },
+        "ref": {
+          "x": 373,
+          "y": 318,
+          "w": 534,
+          "h": 44
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-3",
+      "type": "callout",
+      "cx": 373,
+      "cy": 1021,
+      "number": 3,
+      "r": 26,
+      "color": "#FAC80A",
+      "label": "Send the sign-up",
+      "anchor": {
+        "target": {
+          "tag": "button",
+          "id": "su-submit",
+          "role": "button",
+          "name": "Sign up",
+          "css": "#su-submit"
+        },
+        "ref": {
+          "x": 373,
+          "y": 1021,
+          "w": 96.3125,
+          "h": 44
+        },
+        "mode": "pin"
+      }
+    }
+  ],
+  "variants": {
+    "schemes": [
+      "light",
+      "dark"
+    ],
+    "langs": [
+      "en",
+      "fi"
+    ],
+    "defaultLang": "en",
+    "lang": {
+      "mode": "query",
+      "param": "lang"
+    }
+  },
+  "i18n": {
+    "fi": {
+      "text": {
+        "ann-1": "Valitse tapahtuma",
+        "ann-2": "Koko nimesi",
+        "ann-3": "Lähetä ilmoittautuminen"
+      },
+      "names": {}
+    }
+  }
+}

@@ -73,32 +73,56 @@
     return list.length === 1 ? list[0] : null;
   }
 
-  /** Find the element an anchor describes. Strategies from most to least stable. */
-  function resolve(d, root = document) {
-    if (!d) return null;
+  /**
+   * Find the element an anchor describes, strategies from most to least stable, and say which one matched:
+   * { el, via } with via "testId" | "id" | "role+name" | "names" | "css" | "name" (null when not found).
+   * opts.names maps a recorded accessible name to a translated one ("Save" → "Tallenna"): tried after the
+   * recorded name, before the CSS path.
+   */
+  function resolveWith(d, opts = {}, root = document) {
+    const none = { el: null, via: null };
+    if (!d) return none;
+    const names = opts.names || null;
+    const translated = names && d.name && Object.prototype.hasOwnProperty.call(names, d.name) && typeof names[d.name] === "string"
+      ? names[d.name] : null;
+    const byName = (name, withRole) => Array.from(root.querySelectorAll(d.tag))
+      .find((e) => (!withRole || implicitRole(e) === d.role) && accessibleName(e) === name) || null;
     try {
       if (d.testId) {
         const hit = unique(Array.from(root.querySelectorAll(`[${d.testAttr}="${CSS.escape(d.testId)}"]`)));
-        if (hit) return hit;
+        if (hit) return { el: hit, via: "testId" };
       }
       if (d.id) {
         const hit = root.getElementById ? root.getElementById(d.id) : root.querySelector(`#${CSS.escape(d.id)}`);
-        if (hit) return hit;
+        if (hit) return { el: hit, via: "id" };
       }
       if (d.role && d.name) {
-        const hits = Array.from(root.querySelectorAll(d.tag)).filter((e) => implicitRole(e) === d.role && accessibleName(e) === d.name);
-        if (hits.length >= 1) return hits[0];
+        const hit = byName(d.name, true);
+        if (hit) return { el: hit, via: "role+name" };
+        if (translated) {
+          const t = byName(translated, true);
+          if (t) return { el: t, via: "names" };
+        }
       }
       if (d.css) {
         const hit = root.querySelector(d.css);
-        if (hit && hit.tagName.toLowerCase() === d.tag) return hit;
+        if (hit && hit.tagName.toLowerCase() === d.tag) return { el: hit, via: "css" };
       }
       if (d.name) {
-        const hits = Array.from(root.querySelectorAll(d.tag)).filter((e) => accessibleName(e) === d.name);
-        if (hits.length) return hits[0];
+        const hit = byName(d.name, false);
+        if (hit) return { el: hit, via: "name" };
+        if (translated) {
+          const t = byName(translated, false);
+          if (t) return { el: t, via: "names" };
+        }
       }
     } catch (_) { /* invalid selector from an old recipe */ }
-    return null;
+    return none;
+  }
+
+  /** Find the element an anchor describes (see resolveWith). */
+  function resolve(d, root = document) {
+    return resolveWith(d, {}, root).el;
   }
 
   /** Document-coordinate rect of a live element. */
@@ -198,5 +222,5 @@
     return { x: rect.x - p.left, y: rect.y - p.top, w: rect.w + p.left + p.right, h: rect.h + p.top + p.bottom };
   }
 
-  PS.anchor = { describe, resolve, attach, reanchor, docRect, accessibleName, implicitRole, cssPath, clearPad, padSides };
+  PS.anchor = { describe, resolve, resolveWith, attach, reanchor, docRect, accessibleName, implicitRole, cssPath, clearPad, padSides };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

@@ -5,6 +5,9 @@
  *   ops:   [{ op: 'hide'|'anonymize'|'anonymizeAll'|'setText', id?, text?, collapse? }]
  *   keep:  [data-ps-id] — elements exempt from display filters
  *   legend: true → callout labels are listed in a band below the image (legend.js)
+ *   variants, i18n: carried as opaque data for the headless runner (runner/variants.py): which colour schemes and
+ *     languages to render, and per-language texts { <lang>: { text: { <annotation id>: "…" }, names: { "Save": "Tallenna" } } }.
+ *     The stage never renders them; toState(…, { lang }) applies a language's texts and anchor names.
  * The displayed DOM is always derive(scene, state): pristine clone → ops → filters. Undo/redo just
  * swaps state objects.
  *
@@ -19,7 +22,7 @@
   function emptyState() {
     return {
       ops: [], filters: [], keep: [], annotations: [], frame: null, scale: 1,
-      frameStyle: null, salt: "", options: { keepHeadings: false }, legend: false,
+      frameStyle: null, salt: "", options: { keepHeadings: false }, legend: false, variants: null, i18n: null,
     };
   }
 
@@ -48,6 +51,81 @@
   }
 
   // ── Recipe <-> state ─────────────────────────────────────────────────────
+
+  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const own = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const LANG_RE = /^[a-z]{2,3}(-[A-Z]{2})?$/;
+
+  /** The language a recipe was recorded in: variants.defaultLang, else the first of variants.langs, else null. */
+  function defaultLang(recipe) {
+    const v = recipe && recipe.variants;
+    if (!isObj(v)) return null;
+    if (typeof v.defaultLang === "string") return v.defaultLang;
+    return Array.isArray(v.langs) && typeof v.langs[0] === "string" ? v.langs[0] : null;
+  }
+
+  /** A language's texts and anchor names from recipe.i18n (string values only). */
+  function i18nFor(recipe, lang, warnings) {
+    const out = { text: {}, names: {} };
+    const entry = isObj(recipe.i18n) ? recipe.i18n[lang] : undefined;
+    if (!own(recipe.i18n, lang) || !isObj(entry)) return out;
+    for (const part of ["text", "names"]) {
+      if (entry[part] === undefined) continue;
+      if (!isObj(entry[part])) { warnings.push(`i18n.${lang}.${part}: must be an object, ignored`); continue; }
+      for (const [k, v] of Object.entries(entry[part])) {
+        if (typeof v === "string") out[part][k] = v;
+        else warnings.push(`i18n.${lang}.${part}.${k}: must be a string, ignored`);
+      }
+    }
+    return out;
+  }
+
+  /** The annotation field a translation replaces: a callout's label (also in the legend), a text's text. */
+  function textField(a) {
+    return a && a.type === "callout" ? "label" : a && a.type === "text" ? "text" : null;
+  }
+
+  /**
+   * The recipe with variants requested in the stage's Save menu: { dark, langs: ["en", "fi"], defaultLang }.
+   * Keeps what the recipe already says (setup steps, the language URL mode, translations) and adds an i18n
+   * skeleton: an empty string for every labelled callout and text annotation not yet translated, ready to
+   * fill in the JSON. Nothing requested → the recipe's schemes and languages are removed (setup steps and translations are kept).
+   */
+  function withVariants(recipe, req = {}) {
+    const out = clone(recipe);
+    const langs = [];
+    for (const l of req.langs || []) if (LANG_RE.test(l) && !langs.includes(l)) langs.push(l);
+    const base = langs.includes(req.defaultLang) ? req.defaultLang : langs[0];
+    const v = isObj(out.variants) ? out.variants : {};
+    if (!req.dark && langs.length <= 1) {
+      // Nothing requested: drop the matrix, keep anything else the recipe says (setup steps).
+      for (const k of ["schemes", "langs", "defaultLang", "lang"]) delete v[k];
+      if (Object.keys(v).length) out.variants = v; else delete out.variants;
+      return out;
+    }
+    v.schemes = req.dark ? ["light", "dark"] : ["light"];
+    if (langs.length > 1) {
+      v.langs = [base, ...langs.filter((l) => l !== base)];
+      v.defaultLang = base;
+      if (!isObj(v.lang)) v.lang = { mode: "query", param: "lang" };
+      const i18n = isObj(out.i18n) ? out.i18n : {};
+      for (const l of v.langs.slice(1)) {
+        const e = isObj(i18n[l]) ? i18n[l] : {};
+        const text = isObj(e.text) ? e.text : {};
+        for (const a of out.annotations || []) {
+          const f = textField(a);
+          if (f && typeof a[f] === "string" && a[f].trim() && typeof a.id === "string" && !own(text, a.id)) text[a.id] = "";
+        }
+        i18n[l] = { ...e, text, names: isObj(e.names) ? e.names : {} };
+      }
+      out.i18n = i18n;
+    } else {
+      delete v.langs; delete v.defaultLang; delete v.lang;
+    }
+    out.variants = v;
+    return out;
+  }
 
   function describeId(scene, id) {
     const live = scene.orig(id);
@@ -78,6 +156,8 @@
       keep: state.keep.map((id) => describeId(scene, id)).filter(Boolean),
       ops,
       annotations: state.annotations.map((a) => ({ ...a })),
+      ...(state.variants ? { variants: clone(state.variants) } : {}),
+      ...(state.i18n ? { i18n: clone(state.i18n) } : {}),
       ...extra,
     };
   }
@@ -87,15 +167,32 @@
    * opts.style (a validated style.js style) and opts.styleMode ("complement" | "override") restyle the
    * recipe first; see PS.style.applyToRecipe for the precedence.
    * A frame with `padMode: "clear"` pads its element without reaching into neighbours (anchor.clearPad).
+   * opts.lang renders the recipe in another language than it was recorded in (defaultLang): annotation texts
+   * come from recipe.i18n[lang].text and anchors may match translated names (i18n[lang].names). A missing
+   * translation, and an anchor found only by its CSS path or text (or not at all), are warnings.
    * Returns { state, warnings }.
    */
   function toState(scene, recipe, opts = {}) {
     if (opts.style && PS.style) recipe = PS.style.applyToRecipe(recipe, opts.style, opts.styleMode);
     const warnings = [];
+    const lang = typeof opts.lang === "string" && LANG_RE.test(opts.lang) ? opts.lang : null;
+    const translating = !!lang && lang !== defaultLang(recipe);
+    const tr = translating ? i18nFor(recipe, lang, warnings) : { text: {}, names: {} };
+    const hint = `give the element a data-testid or id (or add i18n.${lang}.names)`;
+    /** Resolve an anchor; in another language, warn when only fragile strategies found it. */
+    const find = (anchor, what) => {
+      const hit = PS.anchor.resolveWith(anchor, translating ? { names: tr.names } : {});
+      if (translating && hit.el && (hit.via === "css" || hit.via === "name")) {
+        warnings.push(`${what}: anchor "${anchor.name || anchor.css}" was found in ${lang} only by its ${hit.via === "css" ? "CSS path" : "text"}; ${hint}`);
+      }
+      return hit.el;
+    };
+    const notFound = (what, anchor) => `${what}: element not found (${anchor && (anchor.name || anchor.css)})` +
+      (translating ? ` in ${lang}; ${hint}` : "");
     const idFor = (anchor, what) => {
-      const live = PS.anchor.resolve(anchor);
+      const live = find(anchor, what);
       const id = live ? scene.idForLive(live) : null;
-      if (!id) warnings.push(`${what}: element not found (${anchor && (anchor.name || anchor.css)})`);
+      if (!id) warnings.push(notFound(what, anchor));
       return id;
     };
     const state = emptyState();
@@ -105,33 +202,45 @@
     state.frameStyle = recipe.frameStyle || null;
     state.legend = !!recipe.legend;
     state.options = { keepHeadings: !!(recipe.options && recipe.options.keepHeadings) };
+    state.variants = isObj(recipe.variants) ? clone(recipe.variants) : null;
+    state.i18n = isObj(recipe.i18n) ? clone(recipe.i18n) : null;
     state.keep = (recipe.keep || []).map((k) => idFor(k, "keep")).filter(Boolean);
     for (const op of recipe.ops || []) {
       if (op.op === "anonymizeAll") { state.ops.push({ op: "anonymizeAll" }); continue; }
       const id = idFor(op.target, op.op);
       if (id) state.ops.push({ op: op.op, id, text: op.text, collapse: op.collapse });
     }
-    for (const raw of recipe.annotations || []) {
+    const ids = new Set();
+    for (let raw of recipe.annotations || []) {
+      const field = translating ? textField(raw) : null;
+      if (field && typeof raw.id === "string") {
+        ids.add(raw.id);
+        const t = own(tr.text, raw.id) ? tr.text[raw.id] : "";
+        if (t.trim()) raw = { ...raw, [field]: t };
+        else if (typeof raw[field] === "string" && raw[field].trim()) warnings.push(`annotation ${raw.id}: no ${lang} translation, kept the original text`);
+      }
       let a = PS.annotations.sanitize(raw);
       if (!a) continue;
       if (a.anchor && a.anchor.target) {
-        const live = PS.anchor.resolve(a.anchor.target);
+        const live = find(a.anchor.target, `annotation ${a.type}`);
         if (live) a = PS.anchor.reanchor(a, PS.anchor.docRect(live));
-        else warnings.push(`annotation ${a.type}: anchor not found, kept at original position`);
+        else warnings.push(`annotation ${a.type}: anchor not found, kept at original position` + (translating ? ` in ${lang}; ${hint}` : ""));
       }
       state.annotations.push(a);
     }
+    for (const id of Object.keys(tr.text)) if (!ids.has(id)) warnings.push(`i18n.${lang}.text.${id}: no such callout or text annotation`);
     if (recipe.frame && recipe.frame.target) {
-      const live = PS.anchor.resolve(recipe.frame.target);
+      const live = find(recipe.frame.target, "frame");
       const pad = recipe.frame.pad || 0;
       if (live && recipe.frame.padMode === "clear") {
         // Elements the recipe hides are not neighbours.
-        const skip = (recipe.ops || []).filter((o) => o.op === "hide" && o.target).map((o) => PS.anchor.resolve(o.target));
+        const skip = (recipe.ops || []).filter((o) => o.op === "hide" && o.target)
+          .map((o) => PS.anchor.resolveWith(o.target, translating ? { names: tr.names } : {}).el);
         const sides = PS.anchor.clearPad(live, pad, { skip });
         state.frame = { ...PS.anchor.padSides(PS.anchor.docRect(live), sides), target: recipe.frame.target, pad, padMode: "clear" };
       } else if (live) {
         state.frame = { ...PS.padRect(PS.anchor.docRect(live), pad), target: recipe.frame.target, pad };
-      } else warnings.push("frame: anchor not found, using stored rectangle");
+      } else warnings.push("frame: anchor not found, using stored rectangle" + (translating ? ` in ${lang}; ${hint}` : ""));
     }
     if (!state.frame && recipe.frame) state.frame = { x: recipe.frame.x, y: recipe.frame.y, w: recipe.frame.w, h: recipe.frame.h };
     return { state, warnings };
@@ -139,7 +248,8 @@
 
   /**
    * Regenerate a screenshot from a recipe in the current page (used by the headless runner).
-   * opts: { fetcher, format: 'png'|'svg', style?, styleMode? } → { dataUrl | svg, warnings, width, height }
+   * opts: { fetcher, format: 'png'|'svg', style?, styleMode?, lang?, scheme? } → { dataUrl | svg, warnings, width, height }
+   * lang: render in this language (see toState). scheme "dark": the border and legend use dark colours.
    */
   async function run(recipe, opts = {}) {
     if (!recipe || recipe.palikkashot !== FORMAT) throw new Error("Not a Palikkashot recipe");
@@ -148,13 +258,14 @@
     const scene = PS.snapshot.snapshot();
     const unmount = PS.snapshot.mountOffscreen(scene);
     unmount();
-    const { state, warnings } = toState(scene, recipe, { style: opts.style, styleMode: opts.styleMode });
+    const { state, warnings } = toState(scene, recipe, { style: opts.style, styleMode: opts.styleMode, lang: opts.lang });
+    const scheme = opts.scheme === "dark" ? "dark" : "light";
     const root = derive(scene, state);
     const assets = await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), opts.fetcher);
     await PS.snapshot.collectFontCss(scene, opts.fetcher);
     const region = state.frame || scene.viewport;
     const renderOpts = { root, region, scale: state.scale, annotations: state.annotations, assets,
-      frame: state.frameStyle, legend: state.legend };
+      frame: PS.render.themedFrame(state.frameStyle, scheme), legend: state.legend, scheme };
     if (opts.format === "svg") {
       return { svg: await PS.render.renderSvg(scene, renderOpts), warnings };
     }
@@ -162,5 +273,5 @@
     return { dataUrl: out.canvas.toDataURL("image/png"), warnings, width: out.canvas.width, height: out.canvas.height };
   }
 
-  PS.recipe = { FORMAT, emptyState, applyOps, derive, fromState, toState, run };
+  PS.recipe = { FORMAT, emptyState, applyOps, derive, fromState, toState, run, withVariants, defaultLang };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

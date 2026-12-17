@@ -70,6 +70,54 @@ their elements:</p>
 (and for the GitHub Actions job summary):</p>
 <!-- @snippet drift-summary.md -->
 
+<h2 class="type-h2" id="variants">Variants: light, dark and other languages</h2>
+<p>One recipe can regenerate several images: in light and dark mode, and in several languages. List them in the
+recipe's <code>variants</code>, and put the translated callout labels and text labels in <code>i18n</code>, keyed by
+annotation id:</p>
+<pre><code>"variants": {
+  "schemes": ["light", "dark"],
+  "langs": ["en", "fi"],
+  "defaultLang": "en",
+  "lang": { "mode": "query", "param": "lang" }
+},
+"i18n": {
+  "fi": { "text": { "ann-1": "Valitse tapahtuma", "ann-2": "Koko nimesi" }, "names": {} }
+}</code></pre>
+<p>In the extension, <em>Save ▸ Recipe variants</em> has <em>Also dark</em> and a <em>Languages</em> field; with
+more than one language the saved recipe gets an <code>i18n</code> entry with an empty string for every label, ready
+to translate in the JSON. The runner writes one image per variant: <code>name.png</code> (default language,
+light), <code>name.dark.png</code>, <code>name.fi.png</code> and <code>name.fi.dark.png</code>. These four come from
+<a href="https://github.com/Suomen-Palikkaharrastajat-ry/master-builder/tree/main/screenshot-annotator/site/shots/variants-signup.recipe.json">one recipe</a>
+on the demo, which follows dark mode and has a Finnish version at <code>?lang=fi</code>:</p>
+<div class="pair">
+<!-- @shot variants-signup | The demo's sign-up form in English and light mode, with three numbered steps and a legend | <code>variants-signup.png</code> -->
+<!-- @shot variants-signup.dark | The same sign-up form in dark mode: dark form fields, a dark legend and a dark border | <code>variants-signup.dark.png</code> -->
+</div>
+<div class="pair">
+<!-- @shot variants-signup.fi | The sign-up form in Finnish, with the numbered steps on the same fields and the legend translated | <code>variants-signup.fi.png</code> -->
+<!-- @shot variants-signup.fi.dark | The Finnish sign-up form in dark mode | <code>variants-signup.fi.dark.png</code> -->
+</div>
+<table class="flags">
+  <thead><tr><th scope="col">Recipe or flag</th><th scope="col">Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>schemes</code>, <code>--schemes light,dark</code></td><td>Colour schemes: the browser reports <code>prefers-color-scheme</code>. Dark images get a dark border and legend.</td></tr>
+    <tr><td><code>langs</code>, <code>--langs en,fi</code></td><td>Languages. The browser locale (and <code>Accept-Language</code>) is set too.</td></tr>
+    <tr><td><code>lang.mode</code></td><td>How a language is reached: <code>query</code> (<code>?lang=fi</code>), <code>path</code> (<code>/en/…</code> → <code>/fi/…</code>), <code>subdomain</code> (<code>en.</code> → <code>fi.</code>) or <code>locale</code> (same URL). <code>prefixDefault: false</code> when the default language has no prefix; <code>urls</code> gives a URL per language.</td></tr>
+    <tr><td><code>setup</code></td><td>Steps per scheme or language for sites that switch theme or language themselves: <code>{"localStorage": "theme", "value": "dark"}</code>, <code>sessionStorage</code>, <code>cookie</code>, <code>{"htmlClass": "dark"}</code> or <code>{"htmlAttr": "data-theme", "value": "dark"}</code>. Only these: a recipe never runs code.</td></tr>
+    <tr><td><code>--no-variants</code></td><td>Only the default image of each recipe.</td></tr>
+    <tr><td><code>--max-variants N</code></td><td>Most images per recipe (default 8); more is an error.</td></tr>
+    <tr><td><code>--init-script FILE</code></td><td>A JavaScript file run in every page before its own scripts, with <code>PALIKKASHOT_VARIANT = { scheme, lang }</code>. A command-line option only: whoever runs the runner already controls it, while recipes are shared data.</td></tr>
+  </tbody>
+</table>
+<p>The command line replaces a recipe's list (<code>--schemes dark</code> renders only dark), and
+<code>--no-variants</code> beats both. With <code>--compare</code> every variant has its own baseline file and its own
+report row, such as <code>variants-signup.recipe.json [fi, dark]</code>.</p>
+<p>Anchors must still find their elements in the other language. Test ids and ids do; a role and accessible name
+("Sign up") does not once the button says "Ilmoittaudu". The runner warns about such anchors (with
+<code>--strict</code> the warning fails the run) and suggests a <code>data-testid</code>; a name map in
+<code>i18n.fi.names</code> (<code>{"Sign up": "Ilmoittaudu"}</code>) helps where you cannot change the page. A label
+without a translation keeps its original text and is a warning too.</p>
+
 <h2 class="type-h2" id="ci">In CI</h2>
 <p>These docs are built that way: <a href="https://github.com/Suomen-Palikkaharrastajat-ry/master-builder/tree/main/screenshot-annotator/site/shots">committed recipes</a>
 are rendered with <code>--strict</code> against the demo on every deploy, so a change to the demo that breaks an

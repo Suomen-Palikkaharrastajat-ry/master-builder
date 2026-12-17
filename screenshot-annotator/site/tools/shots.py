@@ -5,6 +5,8 @@
 
 1. Result images: the committed recipes in site/shots/ are rendered by runner/palikkashot_run.py (the
    same CLI users run) with --strict and --freeze-time against the locally served demo.
+   Recipes with variants (variants-signup) give one image per colour scheme and language, e.g.
+   variants-signup.fi.dark.png: the demo follows dark mode and has a Finnish version at ?lang=fi.
 2. Drift check: the `annotate-events` recipe is compared against the demo's ?variant=changed (cards
    reordered, a button renamed) with --compare. The diff, the new image and summary.md go to the docs.
 3. UI images: Playwright drives Palikkashot on the demo (dock, menus, personal-data scan, shortcuts, setups,

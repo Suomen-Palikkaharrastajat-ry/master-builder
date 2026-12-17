@@ -96,8 +96,14 @@ def _fmt_ratio(r: dict) -> str:
     return f"{r['diffRatio'] * 100:.2f}%" if r.get("diffRatio") is not None else "—"
 
 
+def recipe_label(r: dict) -> str:
+    """The recipe of a result, with its variant (`shot.recipe.json [fi, dark]`) when the recipe has several."""
+    v = r.get("variant")
+    return f"{r['recipe']} [{v['label']}]" if v else r["recipe"]
+
+
 def console_line(r: dict) -> str:
-    line = f"{r['status'].upper():9} {r['recipe']}"
+    line = f"{r['status'].upper():9} {recipe_label(r)}"
     if r["status"] == "changed":
         line += f"  {_fmt_ratio(r)}"
         if r.get("baselineSize") != r.get("actualSize"):
@@ -131,11 +137,12 @@ def markdown_summary(report: dict) -> str:
         if r.get("baselineSize") and r.get("baselineSize") != r.get("actualSize"):
             size = f"{_fmt_size(r['baselineSize'])} → {size}"
         status = r["status"] + (" (updated)" if r.get("updated") else "")
-        out.append(f"| {status} | `{r['recipe']}` | {_fmt_ratio(r)} | {size} | {len(r.get('warnings') or [])} |")
-    notes = [(r["recipe"], m) for r in report["results"] for m in ([r["error"]] if r.get("error") else []) + (r.get("warnings") or [])]
+        v = f" [{r['variant']['label']}]" if r.get("variant") else ""
+        out.append(f"| {status} | `{r['recipe']}`{v} | {_fmt_ratio(r)} | {size} | {len(r.get('warnings') or [])} |")
+    notes = [(r["recipe"] + (f"` [{r['variant']['label']}]" if r.get("variant") else "`"), m) for r in report["results"] for m in ([r["error"]] if r.get("error") else []) + (r.get("warnings") or [])]
     if notes:
         out += ["", "<details><summary>Errors and warnings</summary>", ""]
-        out += [f"- `{rec}`: {m}" for rec, m in notes]
+        out += [f"- `{rec}: {m}" for rec, m in notes]
         out += ["", "</details>"]
     if (t["changed"] or t["missing"]) and not report.get("updated"):
         out += ["", "Review the `*.diff.png` and `*.actual.png` files in the report directory; accept the new "
@@ -191,10 +198,11 @@ class Comparator:
 
 
 def check_one(comparator: Comparator | None, *, recipe: Path, image: Path, actual: bytes | None, warnings: list[str],
-              error: str | None, args, report_dir: Path, root: Path) -> dict:
-    """Compare one rendered recipe with its baseline, write review images and, with --update, the baseline."""
+              error: str | None, args, report_dir: Path, root: Path, variant: dict | None = None) -> dict:
+    """Compare one rendered recipe (in one variant) with its baseline, write review images and, with --update,
+    the baseline. `variant` ({scheme, lang, suffix, label}) is None for recipes without variants."""
     name = rel_name(image.resolve(), root)
-    res = {"recipe": str(recipe), "image": str(image), "status": "error", "diffPixels": None, "totalPixels": None,
+    res = {"recipe": str(recipe), "variant": variant, "image": str(image), "status": "error", "diffPixels": None, "totalPixels": None,
            "diffRatio": None, "baselineSize": None, "actualSize": None, "bbox": None, "warnings": list(warnings),
            "error": error, "diff": None, "actual": None, "updated": False}
     if error is not None or actual is None:
@@ -239,6 +247,6 @@ def check_one(comparator: Comparator | None, *, recipe: Path, image: Path, actua
 
 def build_report(results: list[dict], args) -> dict:
     code = exit_code(results, args.strict, args.update)
-    return {"version": 1, "threshold": args.threshold, "channelTolerance": args.channel_tolerance,
+    return {"version": 2, "threshold": args.threshold, "channelTolerance": args.channel_tolerance,
             "strict": bool(args.strict), "updated": any(r["updated"] for r in results), "exitCode": code,
             "totals": totals(results), "results": results}

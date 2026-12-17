@@ -12,9 +12,12 @@
   const PAD = 12;
   const GAP = 8;
   const ROW_GAP = 6;
-  const TEXT = "#05131D";
-  const BAND = "#FFFFFF";
-  const RULE = "#E5E7EB";
+  // Band colours per colour scheme (the runner's dark variants get a dark band).
+  const THEMES = {
+    light: { text: "#05131D", band: "#FFFFFF", rule: "#E5E7EB" },
+    dark: { text: "#F9FAFB", band: "#05131D", rule: "#1F2937" },
+  };
+  const theme = (scheme) => THEMES[scheme] || THEMES.light;
 
   function esc(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -94,8 +97,9 @@
   }
 
   /** Draw a layout onto a 2D context at (ox, oy) device pixels. */
-  function drawCanvas(ctx, lay, ox, oy, scale) {
+  function drawCanvas(ctx, lay, ox, oy, scale, scheme) {
     if (!lay.height) return;
+    const { text: TEXT, band: BAND, rule: RULE } = theme(scheme);
     ctx.save();
     ctx.translate(ox, oy);
     ctx.scale(scale, scale);
@@ -126,8 +130,9 @@
   }
 
   /** The same layout as SVG markup, placed at (x, y) in the drawing's coordinates. */
-  function svgMarkup(lay, x, y) {
+  function svgMarkup(lay, x, y, scheme) {
     if (!lay.height) return "";
+    const { text: TEXT, band: BAND, rule: RULE } = theme(scheme);
     const font = esc(PS.annotations.FONT_STACK);
     let s = `<g data-legend="1" transform="translate(${x} ${y})">` +
       `<rect x="0" y="0" width="${lay.width}" height="${lay.height}" fill="${BAND}"/>` +

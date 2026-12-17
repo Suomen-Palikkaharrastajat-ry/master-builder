@@ -203,7 +203,7 @@
       }
     }
 
-    const withLegend = opts.legend ? appendLegend(canvas, annotations, region, scale) : canvas;
+    const withLegend = opts.legend ? appendLegend(canvas, annotations, region, scale, opts.scheme) : canvas;
     const out = opts.frame ? applyFrame(withLegend, opts.frame, scale) : withLegend;
     return { canvas: out, region, scale, insets };
   }
@@ -213,7 +213,7 @@
   }
 
   /** A taller canvas: the shot, then the legend band (labelled callouts) below it. */
-  function appendLegend(canvas, annotations, region, scale) {
+  function appendLegend(canvas, annotations, region, scale, scheme) {
     const lay = legendLayout(annotations, region);
     if (!lay.height) return canvas;
     const out = document.createElement("canvas");
@@ -221,7 +221,7 @@
     out.height = canvas.height + Math.round(lay.height * scale);
     const ctx = out.getContext("2d");
     ctx.drawImage(canvas, 0, 0);
-    PS.legend.drawCanvas(ctx, lay, 0, canvas.height, scale);
+    PS.legend.drawCanvas(ctx, lay, 0, canvas.height, scale, scheme);
     return out;
   }
 
@@ -231,8 +231,21 @@
     return { x, y, w: Math.max(1, Math.min(Math.round(r.w), scene.width - x)), h: Math.max(1, Math.min(Math.round(r.h), scene.height - y)) };
   }
 
-  /** Decorative frame: padding, rounded corners and a soft shadow on a background. */
+  // Border colours for a dark shot (the runner's dark variants): a dark background instead of light grey.
+  const DARK_FRAME = { background: "#0B1F2D", card: "#05131D", shadow: "rgba(0,0,0,0.55)", border: "rgba(255,255,255,0.14)" };
+
+  /** The frame style for a colour scheme: in "dark", a non-transparent background becomes the dark border. */
+  function themedFrame(frame, scheme) {
+    if (!frame || scheme !== "dark") return frame;
+    const f = typeof frame === "string" ? (PS.style ? PS.style.resolveFrameStyle(frame) : null) : frame;
+    if (!f) return f;
+    const opaque = f.background && f.background !== "transparent";
+    return { ...f, scheme: "dark", ...(opaque ? { background: DARK_FRAME.background } : {}) };
+  }
+
+  /** Decorative frame: padding, rounded corners and a soft shadow on a background (dark colours with scheme "dark"). */
   function applyFrame(canvas, frame, scale) {
+    const dark = frame.scheme === "dark";
     const pad = Math.round((frame.padding ?? 24) * scale);
     const radius = (frame.radius ?? 8) * scale;
     const out = document.createElement("canvas");
@@ -245,13 +258,13 @@
     }
     ctx.save();
     if (frame.shadow !== false) {
-      ctx.shadowColor = "rgba(5,19,29,0.25)";
+      ctx.shadowColor = dark ? DARK_FRAME.shadow : "rgba(5,19,29,0.25)";
       ctx.shadowBlur = 18 * scale;
       ctx.shadowOffsetY = 4 * scale;
     }
     ctx.beginPath();
     ctx.roundRect(pad, pad, canvas.width, canvas.height, radius);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = dark ? DARK_FRAME.card : "#ffffff";
     ctx.fill();
     ctx.restore();
     ctx.save();
@@ -263,7 +276,7 @@
     if (frame.border !== false) {
       ctx.beginPath();
       ctx.roundRect(pad + 0.5, pad + 0.5, canvas.width - 1, canvas.height - 1, radius);
-      ctx.strokeStyle = "rgba(5,19,29,0.12)";
+      ctx.strokeStyle = dark ? DARK_FRAME.border : "rgba(5,19,29,0.12)";
       ctx.lineWidth = Math.max(1, scale);
       ctx.stroke();
     }
@@ -294,11 +307,11 @@
     return `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<svg xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink" width="${region.w}" height="${h}" viewBox="${region.x} ${region.y} ${region.w} ${h}">` +
       `<image x="${region.x}" y="${region.y}" width="${region.w}" height="${region.h}" href="${png}"/>` +
-      `${inner}${lay.height ? PS.legend.svgMarkup(lay, region.x, region.y + region.h) : ""}</svg>`;
+      `${inner}${lay.height ? PS.legend.svgMarkup(lay, region.x, region.y + region.h, opts.scheme) : ""}</svg>`;
   }
 
   PS.render = {
     render, renderSvg, renderRegion, renderInsets, insetScale, prepareXml, canvasToBlob, burnRedactions, sceneSvg,
-    applyFrame, normalizeRegion, MAX_INSETS,
+    applyFrame, themedFrame, normalizeRegion, MAX_INSETS, DARK_FRAME,
   };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

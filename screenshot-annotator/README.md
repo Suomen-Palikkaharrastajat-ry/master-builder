@@ -107,6 +107,45 @@ reduced motion) before page scripts run, so a shot never catches an element mid-
 `--freeze-time 2025-01-01T12:00:00Z` also fixes `Date.now()` for pages that show dates or
 "5 minutes ago".
 
+### Variants: light, dark and other languages
+
+One recipe can regenerate several images. The recipe lists them, and translations of callout labels and text
+labels go in `i18n`, keyed by annotation id:
+
+```json
+"variants": {
+  "schemes": ["light", "dark"],
+  "langs": ["en", "fi"],
+  "defaultLang": "en",
+  "lang": { "mode": "query", "param": "lang" },
+  "setup": { "dark": [{ "localStorage": "theme", "value": "dark" }] }
+},
+"i18n": { "fi": { "text": { "ann-1": "Valitse tapahtuma" }, "names": { "Sign up": "Ilmoittaudu" } } }
+```
+
+- **Files:** `name[.<lang>][.<scheme>].png`, with no part for the default language and for light: `name.png`,
+  `name.dark.png`, `name.fi.png`, `name.fi.dark.png`. A recipe without `variants` writes `name.png` as before.
+- **Colour scheme:** `prefers-color-scheme` is emulated. Dark images get a dark border (when the border has a
+  background) and a dark legend.
+- **Language:** `lang.mode` is `query` (`?lang=fi`), `path` (`/en/…` → `/fi/…`; `"prefixDefault": false` when
+  the default has no prefix), `subdomain` (`en.` → `fi.`) or `locale` (same URL); `lang.urls` gives a URL per
+  language. The browser locale and `Accept-Language` are set in every mode. `--base-url` applies after the rewrite.
+- **Setup steps** for sites that switch theme or language themselves, per scheme or language: `localStorage`,
+  `sessionStorage` and `cookie` (key and `value`), `htmlClass`, and `htmlAttr` (name and `value`; event handlers,
+  `style`, `src` and links are refused). Recipes never carry code.
+- **CLI:** `--schemes light,dark` and `--langs en,fi` replace the recipe's lists; `--no-variants` renders only the
+  default; `--max-variants N` (default 8) caps images per recipe. Two recipes or variants that would write the same
+  file exit 2 before anything is rendered.
+- **`--init-script FILE`** runs a JavaScript file in every page before its scripts, with
+  `PALIKKASHOT_VARIANT = { scheme, lang }` set. It is a command-line option only: whoever runs the runner already
+  controls the command line and the repository, while recipes are shared data.
+- **Anchors and translations:** test ids and ids resolve in every language; a role and accessible name does not once
+  the text changes. In another language the runner warns about anchors found only by CSS path or text (or not at
+  all) and suggests a `data-testid` (or `i18n.<lang>.names`). A label without a translation keeps its text and is a
+  warning. With `--strict` these warnings fail the run.
+- **Extension:** *Save ▸ Recipe variants* has *Also dark* and a *Languages* field. With several languages the saved
+  recipe gets an `i18n` entry with an empty string per label, to translate in the JSON.
+
 ## Checking screenshots for drift
 
 After a UI change, find out which committed screenshots went stale without overwriting them:
@@ -136,8 +175,12 @@ Exit status:
 - `2`: an error. A recipe failed to render, a baseline could not be read, or the report directory
   was refused. Errors take precedence over drift.
 
-The report directory gets `report.json` (machine-readable, one entry per recipe with status,
-diff ratio, sizes, the bounding box of the change, warnings and errors), `summary.md` (a Markdown
+With variants, each variant is checked against its own baseline (`name.fi.dark.png`) and is its own row,
+shown as `name.recipe.json [fi, dark]`; `--update` rewrites only the variant files that changed or are missing.
+
+The report directory gets `report.json` (version 2; machine-readable, one entry per recipe and variant with
+status, `variant` (`{scheme, lang, suffix, label}`, or null for recipes without variants), diff ratio, sizes, the
+bounding box of the change, warnings and errors), `summary.md` (a Markdown
 table suitable for a PR comment), and for each changed recipe `name.diff.png` (the old image
 dimmed, changed pixels in magenta, area only one image covers in cyan) and `name.actual.png`.
 Images keep the recipes' folder structure. When `GITHUB_STEP_SUMMARY` is set, the summary is
@@ -209,7 +252,7 @@ served on port 1234:
 | `background.js` `CONTENT_FILES` | The one list of content scripts in load order. The tests and the runner read it |
 | `platform.js` | The only content-side file that touches `chrome.*`/`browser.*`; falls back to web APIs in tests |
 | `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads |
-| `runner/` | Headless recipe runner |
+| `runner/` | Headless recipe runner (`palikkashot_run.py`), drift check (`drift.py`, `compare.js`), variants (`variants.py`) |
 | `tests/` | `unittest` + Playwright suites and fixtures |
 | `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app and the docs. Built into `_site/` |
 | `site/shots/` | Committed recipes for the docs' result images, written by `site/tools/author_recipes.py` |

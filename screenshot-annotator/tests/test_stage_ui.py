@@ -2,6 +2,7 @@
 import base64
 import json
 import unittest
+from pathlib import Path
 
 from helpers import BrowserCase, decode_png
 
@@ -221,6 +222,37 @@ class StageOutputTest(StageCase):
         self.assertEqual(recipe["palikkashot"], 1)
         self.assertEqual(recipe["filters"], ["wireframe"])
         self.assertEqual(recipe["keep"][0]["id"], "form")
+
+    def test_save_menu_records_variants_and_a_translation_skeleton(self):
+        self.tool("text")
+        self.page.mouse.click(620, 450)
+        self.page.keyboard.type("Click here")
+        self.page.keyboard.press("Enter")
+        text_id = self.state()["annotations"][0]["id"]
+        self.page.click("[data-menu=save]")
+        field = self.page.locator("[data-variant-langs]")
+        self.assertEqual(field.input_value(), "en", "pre-filled with the page language")
+        self.page.click("[data-variant-dark]")
+        self.assertEqual(self.page.get_attribute("[data-variant-dark]", "aria-checked"), "true")
+        field.fill("en, FI")
+        self.assertEqual(self.js("() => window.__pageKeys"), 0, "typing must not leak to the page")
+        with self.page.expect_download() as dl:
+            self.page.click("[data-save=recipe]")
+        recipe = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+        self.assertEqual(recipe["variants"], {"schemes": ["light", "dark"], "langs": ["en", "fi"], "defaultLang": "en",
+                                              "lang": {"mode": "query", "param": "lang"}})
+        self.assertEqual(recipe["i18n"], {"fi": {"text": {text_id: ""}, "names": {}}})
+        # Translations written in the JSON survive loading and saving again.
+        recipe["i18n"]["fi"]["text"][text_id] = "Napsauta tästä"
+        recipe["variants"]["setup"] = {"dark": [{"htmlClass": "dark"}]}
+        again = self.js("(r) => { const ui = Palikkashot.ui.current; ui.loadRecipe(r); return ui.recipe(); }", recipe)
+        self.assertEqual(again["i18n"]["fi"]["text"][text_id], "Napsauta tästä")
+        self.assertEqual(again["variants"]["setup"], {"dark": [{"htmlClass": "dark"}]})
+        self.assertEqual(again["variants"]["schemes"], ["light", "dark"])
+        # Unchecking everything leaves a plain recipe (setup steps stay).
+        self.js("() => { const ui = Palikkashot.ui.current; ui.variantDark = false; ui.variantLangs = 'en'; }")
+        plain = self.js("() => Palikkashot.ui.current.recipe()")
+        self.assertEqual(plain["variants"], {"setup": {"dark": [{"htmlClass": "dark"}]}})
 
 
 if __name__ == "__main__":

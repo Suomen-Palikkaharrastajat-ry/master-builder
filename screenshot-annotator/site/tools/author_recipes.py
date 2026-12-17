@@ -12,6 +12,9 @@ coordinates plus anchor, like a hand-drawn annotation.
 
 Frames use `padMode: "clear"`: the padding stops short of neighbouring elements (anchor.clearPad), so a
 shot never shows a sliver of the heading above it, also when the recipe is replayed on a changed page.
+Specs with `variants` and `i18n` are copied into the recipe as they are: CI renders such a recipe in every
+colour scheme and language it lists (the demo follows dark mode and has a Finnish version at ?lang=fi).
+
 Specs marked `styled` leave colours and sizes out and go to site/shots-styled/: CI renders them with
 `--style site/shots-styled/team-style.json`, which fills those in (the docs' team style example).
 """
@@ -99,6 +102,19 @@ SPECS: dict[str, dict] = {
             # No shape or colour here: the team style makes it a circle with a line connector.
             {"type": "inset", "sel": "#su-submit", "pad": 6, "zoom": 2, "square": True},
         ],
+    },
+    # One recipe, four images: en/fi × light/dark (docs: Recipes and CI ▸ Variants).
+    "variants-signup": {
+        "route": "signup", "frame": ["#signup-form", 56], "legend": True,
+        "annotations": [
+            {"type": "callout", "sel": "#su-event", "at": "right", "number": 1, "label": "Choose the event"},
+            {"type": "callout", "sel": "#su-name", "at": "right", "number": 2, "label": "Your full name"},
+            {"type": "callout", "sel": "#su-submit", "at": "top-left", "number": 3, "label": "Send the sign-up"},
+        ],
+        "variants": {"schemes": ["light", "dark"], "langs": ["en", "fi"], "defaultLang": "en",
+                     "lang": {"mode": "query", "param": "lang"}},
+        "i18n": {"fi": {"text": {"ann-1": "Valitse tapahtuma", "ann-2": "Koko nimesi", "ann-3": "Lähetä ilmoittautuminen"},
+                        "names": {}}},
     },
     "guides-legend": {
         "route": "signup", "frame": ["#signup-form", 56], "legend": True,
@@ -192,6 +208,8 @@ BUILD = """([spec, meta]) => {
     keep: (spec.keep || []).map((s) => PS.anchor.describe(el(s))),
     ops,
     annotations,
+    ...(spec.variants ? { variants: spec.variants } : {}),
+    ...(spec.i18n ? { i18n: spec.i18n } : {}),
   };
 }"""
 
