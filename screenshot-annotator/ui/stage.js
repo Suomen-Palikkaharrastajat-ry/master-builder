@@ -15,6 +15,8 @@
   const SNAP = 8;
   const WRAP_PAD = 6;
   const SETTINGS_KEY = "settings";
+  const INTERRUPTED_KEY = "guide:interrupted";
+  const SLOW_SNAPSHOT_MS = 1500;
   const recipeKey = () => `recipe:${location.origin}${location.pathname}`;
 
   const TOOLS = [
@@ -49,89 +51,6 @@
 
   const clone = (o) => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
 
-  const CSS = `
-  :host { all: initial; }
-  /* Never use bare element or * selectors: the cloned page lives in this same shadow root. */
-  .ps-ui, .ps-ui *, .ps-editor { box-sizing: border-box; }
-  .ps-viewport { position: fixed; inset: 0; overflow: auto; overscroll-behavior: contain; background: #9CA3AF; }
-  .ps-canvas { position: relative; }
-  .ps-scene-slot { position: absolute; left: 0; top: 0; }
-  .ps-ann, .ps-overlay { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-  .ps-hit { position: absolute; left: 0; top: 0; }
-  .ps-hit[data-cursor=crosshair] { cursor: crosshair; }
-  .ps-hit[data-cursor=move] { cursor: move; }
-  .ps-hit[data-cursor=pointer] { cursor: pointer; }
-  .ps-hit[data-cursor=text] { cursor: text; }
-  .ps-hit[data-cursor=nwse-resize] { cursor: nwse-resize; }
-  .ps-hit[data-cursor=nesw-resize] { cursor: nesw-resize; }
-  .ps-hit[data-cursor=ew-resize] { cursor: ew-resize; }
-  .ps-editor { position: absolute; z-index: 3; resize: none; overflow: hidden; margin: 0; padding: 0;
-    border: 1px dashed #FAC80A; outline: none; background: rgba(255,255,255,.85); font-weight: 600;
-    font-family: ${PS.annotations.FONT_STACK.replace(/"/g, "'")}; line-height: 1.25; white-space: pre; }
-  .ps-ui { font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Noto Sans", "DejaVu Sans", Arial, sans-serif; color: #F9FAFB; }
-  .ps-ui button, .ps-ui small { font: inherit; }
-  .ps-ui small { font-weight: 400; font-size: 12px; }
-  .ps-dock { position: fixed; top: 12px; left: 50%; translate: -50% 0; width: max-content; display: flex; flex-wrap: wrap;
-    align-items: center; gap: 1px; padding: 4px 5px; max-width: calc(100vw - 24px); background: rgba(5,19,29,.96);
-    border: 1px solid rgba(255,255,255,.12); border-radius: 10px; box-shadow: 0 8px 28px rgba(5,19,29,.45); user-select: none; z-index: 10; }
-  .ps-dock.ps-hidden, .ps-status.ps-hidden { display: none; }
-  .ps-sep { width: 1px; height: 20px; background: rgba(255,255,255,.16); margin: 0 3px; }
-  .ps-btn { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center;
-    min-width: 28px; height: 28px; padding: 0 5px; border-radius: 6px; color: rgba(249,250,251,.82); cursor: pointer; gap: 4px; }
-  .ps-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
-  .ps-btn:focus-visible { outline: 2px solid #FAC80A; outline-offset: 1px; }
-  .ps-btn[aria-pressed=true] { background: #FAC80A; color: #05131D; }
-  .ps-btn[aria-disabled=true] { opacity: .35; pointer-events: none; }
-  .ps-btn.ps-primary { background: #237841; color: #fff; padding: 0 9px 0 7px; margin: 0 2px; }
-  .ps-btn.ps-primary:hover { background: #2c9150; }
-  .ps-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .ps-btn .ps-caret svg { width: 10px; height: 10px; }
-  .ps-btn.ps-has-filters::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #73DCA1; }
-  .ps-grip { cursor: grab; color: rgba(255,255,255,.4); }
-  .ps-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); }
-  .ps-menu { position: fixed; z-index: 20; min-width: 220px; max-width: 320px; padding: 6px; background: #0B1F2D;
-    border: 1px solid rgba(255,255,255,.14); border-radius: 10px; box-shadow: 0 12px 32px rgba(5,19,29,.5); }
-  .ps-menu[hidden] { display: none; }
-  .ps-menu h4 { margin: 6px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9CA3AF; }
-  .ps-item { all: unset; box-sizing: border-box; display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 7px 8px;
-    border-radius: 6px; cursor: pointer; color: #F9FAFB; }
-  .ps-item:hover, .ps-item:focus-visible { background: rgba(255,255,255,.08); outline: none; }
-  .ps-item small { display: block; color: #9CA3AF; font-weight: 400; margin-top: 2px; }
-  .ps-item .ps-check { flex: 0 0 16px; height: 16px; border: 1.5px solid #9CA3AF; border-radius: 4px; margin-top: 1px; }
-  .ps-item[aria-checked=true] .ps-check { background: #FAC80A; border-color: #FAC80A; box-shadow: inset 0 0 0 2px #0B1F2D; }
-  .ps-item[aria-checked=true].ps-radio .ps-check { border-radius: 50%; }
-  .ps-item.ps-radio .ps-check { border-radius: 50%; }
-  .ps-swatches { display: grid; grid-template-columns: repeat(5, 28px); gap: 6px; padding: 4px 8px 8px; }
-  .ps-swatch { all: unset; width: 28px; height: 28px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; }
-  .ps-swatch[aria-pressed=true] { border-color: #fff; box-shadow: 0 0 0 2px #FAC80A; }
-  .ps-swatch:focus-visible { outline: 2px solid #FAC80A; }
-  .ps-row { display: flex; gap: 4px; padding: 2px 8px 6px; flex-wrap: wrap; }
-  .ps-chip { all: unset; padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2); cursor: pointer; }
-  .ps-chip[aria-pressed=true] { background: #FAC80A; color: #05131D; border-color: #FAC80A; }
-  .ps-chip:focus-visible { outline: 2px solid #FAC80A; }
-  .ps-status { position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 8px; background: rgba(5,19,29,.9);
-    color: #E5E7EB; font-size: 12px; z-index: 10; pointer-events: none; max-width: calc(100vw - 24px); }
-  .ps-status b { color: #FAC80A; font-weight: 600; }
-  .ps-toast { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
-    padding: 9px 14px; border-radius: 10px; background: #05131D; color: #fff; box-shadow: 0 8px 24px rgba(5,19,29,.45);
-    z-index: 30; max-width: min(560px, calc(100vw - 24px)); }
-  .ps-toast[hidden] { display: none; }
-  .ps-toast.ps-error { background: #C91A09; }
-  .ps-toast.ps-success { background: #237841; }
-  .ps-toast .ps-chip { border-color: rgba(255,255,255,.5); }
-  .ps-help { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,19,29,.55); z-index: 40; }
-  .ps-help[hidden] { display: none; }
-  .ps-help-card { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; padding: 20px 24px;
-    background: #0B1F2D; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); }
-  .ps-help-card h3 { margin: 0 0 12px; font-size: 18px; }
-  .ps-help-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
-  .ps-help-card dt { font-family: ui-monospace, monospace; color: #FAC80A; }
-  .ps-help-card dd { margin: 0; color: #E5E7EB; }
-  .ps-pill { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; align-items: center; padding: 8px 10px 8px 14px;
-    background: #05131D; color: #fff; border-radius: 999px; box-shadow: 0 8px 24px rgba(5,19,29,.45); z-index: 50; }
-  .ps-pill[hidden] { display: none; }
-  @media (prefers-reduced-motion: no-preference) { .ps-btn, .ps-item, .ps-chip { transition: background-color .12s, color .12s; } }
-  `;
 
   // ── Stage ────────────────────────────────────────────────────────────────
 
@@ -148,11 +67,28 @@
       this.hover = null;        // { rect, color } for pick hint
       this.hits = [];           // PII scan results (scene rects)
       this.editing = null;      // { id, isNew }
-      this.state = PS.recipe.emptyState();
-      this.stack = new PS.CommandStack(() => this._updateButtons());
-      this.assets = new Map();
+      // The document being edited: the shot itself, or one guide step. Each has its own scene, state,
+      // undo stack and asset cache; `this.scene`/`state`/`stack`/`assets` always refer to the active one.
+      this._doc = { scene: null, state: PS.recipe.emptyState(), stack: new PS.CommandStack(() => this._updateButtons()), assets: new Map() };
+      this._baseDoc = null;     // the shot that was open when a guide was started
+      this.guide = null;        // { id, title, steps: [Step], options, assets }
+      this.recorder = null;
+      this._fetchCache = new Map();
+      this._fetch = (url) => {
+        if (!this._fetchCache.has(url)) this._fetchCache.set(url, PS.platform.fetchAsset(url));
+        return this._fetchCache.get(url);
+      };
       this._listeners = [];
     }
+
+    get scene() { return this._doc.scene; }
+    set scene(v) { this._doc.scene = v; }
+    get state() { return this._doc.state; }
+    set state(v) { this._doc.state = v; }
+    get stack() { return this._doc.stack; }
+    set stack(v) { this._doc.stack = v; }
+    get assets() { return this._doc.assets; }
+    set assets(v) { this._doc.assets = v; }
 
     // ── Lifecycle ──────────────────────────────────────────────────────────
 
@@ -176,7 +112,7 @@
       this._bindEvents();
       this._setTool(this.tool);
       this._loadAssets();
-      this._offerRestore();
+      this._startupNotices();
       return this;
     }
 
@@ -184,11 +120,23 @@
       const t0 = performance.now();
       this.scene = PS.snapshot.snapshot({ photo });
       PS.snapshot.mountOffscreen(this.scene)(); // align fixed/sticky, then detach again
+      this.scene._aligned = true;
       this.snapshotMs = Math.round(performance.now() - t0);
     }
 
-    close() {
-      if (this.state.annotations.length || this.state.ops.length || this.state.filters.length) this._persist(true);
+    /** Close the stage. With a guide open, ask first (returns false) unless `force`. */
+    close(force = false) {
+      if (!force && this.guide && this.guide.steps.length) {
+        if (this.recorder) this.stopRecording();
+        this.toast(`Close and discard the guide (${plural(this.guide.steps.length, "step")})?`, "info", 8000, [
+          ["Discard", () => this.close(true)], ["Keep", () => {}],
+        ]);
+        return false;
+      }
+      if (this.recorder) { this.recorder.stop(); this.recorder = null; }
+      PS.platform.storage.set(INTERRUPTED_KEY, null);
+      const base = this._baseDoc || this._doc;
+      if (base.state.annotations.length || base.state.ops.length || base.state.filters.length) this._persist(true, base);
       this._unbindEvents();
       if (this.host) this.host.remove();
       PS.snapshot.cleanupDefaults();
@@ -199,9 +147,20 @@
     _loadAssets() {
       const urls = PS.snapshot.collectAssetUrls(this.scene.el);
       this.assetsReady = Promise.all([
-        PS.snapshot.inlineAssets(urls, PS.platform.fetchAsset, this.assets),
-        PS.snapshot.collectFontCss(this.scene, PS.platform.fetchAsset).catch(() => ""),
+        PS.snapshot.inlineAssets(urls, this._fetch, this.assets),
+        this.scene.fontCss != null ? this.scene.fontCss : PS.snapshot.collectFontCss(this.scene, this._fetch).catch(() => ""),
       ]);
+    }
+
+    /** Size the canvas layers for a scene (layout fix-ups of recorded scenes happen here, lazily). */
+    _mountScene(scene) {
+      if (!scene._aligned) { PS.snapshot.mountOffscreen(scene)(); scene._aligned = true; }
+      const { width: w, height: h } = scene;
+      for (const el of [this.canvasEl, this.hitEl]) { el.style.width = `${w}px`; el.style.height = `${h}px`; }
+      for (const el of [this.annEl, this.overlayEl]) {
+        el.setAttribute("width", w); el.setAttribute("height", h); el.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      }
+      this.viewportEl.style.background = scene.background;
     }
 
     // ── DOM ────────────────────────────────────────────────────────────────
@@ -211,7 +170,7 @@
       host.id = HOST_ID;
       host.setAttribute("style", "all:initial;position:fixed;inset:0;z-index:2147483647;display:block;");
       const sr = host.attachShadow({ mode: "open" });
-      sr.innerHTML = `<style>${CSS}</style>
+      sr.innerHTML = `<style>${PS.styles.CSS}</style>
         <div class="ps-viewport" part="viewport">
           <div class="ps-canvas">
             <div class="ps-scene-slot"></div>
@@ -226,6 +185,8 @@
           <div class="ps-status" aria-live="polite"></div>
           <div class="ps-toast" hidden role="status"></div>
           <div class="ps-help" hidden><div class="ps-help-card"></div></div>
+          <div class="ps-stepbar" hidden></div>
+          <div class="ps-guide" hidden></div>
           <div class="ps-pill" hidden></div>
         </div>`;
       document.documentElement.appendChild(host);
@@ -244,12 +205,9 @@
       this.toastEl = $(".ps-toast");
       this.helpEl = $(".ps-help");
       this.pillEl = $(".ps-pill");
-      const { width: w, height: h } = this.scene;
-      for (const el of [this.canvasEl, this.hitEl]) { el.style.width = `${w}px`; el.style.height = `${h}px`; }
-      for (const el of [this.annEl, this.overlayEl]) {
-        el.setAttribute("width", w); el.setAttribute("height", h); el.setAttribute("viewBox", `0 0 ${w} ${h}`);
-      }
-      this.viewportEl.style.background = this.scene.background;
+      this.stepbarEl = $(".ps-stepbar");
+      this.guidePanel = new PS.GuidePanel(this, $(".ps-guide"));
+      this._mountScene(this.scene);
       this._buildDock();
     }
 
@@ -279,6 +237,8 @@
         `<button class="ps-btn ps-primary" data-action="copy" title="Copy image (Ctrl+C)" aria-label="Copy image">${ic("copy")}<span>Copy</span></button>`,
         menuBtn("save", ic("save"), "Save PNG / SVG / recipe"),
         btn("retake", "retake", "Retake: interact with the live page, then snapshot again"),
+        btn("record", "record", "Record a guide: use the page, every click becomes a step"),
+        btn("guide", "guide", "Guide: review, edit and export the recorded steps", "hidden"),
         btn("help", "help", "Shortcuts (?)"),
         btn("close", "close", "Close (Esc)"),
       ].join("");
@@ -301,19 +261,33 @@
       if (simplify) simplify.classList.toggle("ps-has-filters", this.state.filters.length > 0);
       const size = this.dockEl.querySelector("[data-size-label]");
       if (size) size.textContent = `${this.state.scale}×`;
+      const inStep = !!this._doc.isStep;
+      const guideBtn = this.dockEl.querySelector("[data-action=guide]");
+      if (guideBtn) guideBtn.hidden = !this.guide;
+      const retake = this.dockEl.querySelector("[data-action=retake]");
+      if (retake) retake.hidden = inStep;
     }
 
     // ── State ──────────────────────────────────────────────────────────────
 
     /** Apply a change as one undoable step. `fn(draft)` mutates a copy of the state. */
     commit(label, fn) {
-      const before = clone(this.state);
-      const draft = clone(this.state);
+      return this._commitOn(this._doc, label, fn);
+    }
+
+    /** Commit to any document (the active one, or a guide step edited from the guide panel). */
+    _commitOn(doc, label, fn) {
+      const before = clone(doc.state);
+      const draft = clone(doc.state);
       fn(draft);
       if (JSON.stringify(draft) === JSON.stringify(before)) return false;
       const after = clone(draft);
-      this.stack.push({ label, do: () => this._setState(clone(after)), undo: () => this._setState(clone(before)) });
-      this._setState(draft);
+      const apply = (next) => {
+        if (doc === this._doc) this._setState(next);
+        else doc.state = next;
+      };
+      doc.stack.push({ label, do: () => apply(clone(after)), undo: () => apply(clone(before)) });
+      apply(draft);
       return true;
     }
 
@@ -330,11 +304,12 @@
     undo() { this._finishEdit(); this.stack.undo(); }
     redo() { this._finishEdit(); this.stack.redo(); }
 
-    _persist(now = false) {
+    _persist(now = false, doc = this._doc) {
+      if (doc.isStep) return; // guide steps are not remembered per page
       clearTimeout(this._persistTimer);
       const save = () => {
         try {
-          const recipe = PS.recipe.fromState(this.scene, this.state);
+          const recipe = PS.recipe.fromState(doc.scene, doc.state);
           PS.platform.storage.set(recipeKey(), { savedAt: Date.now(), recipe });
         } catch (_) { /* never let persistence break editing */ }
       };
@@ -374,8 +349,18 @@
       if (this.drag && this.drag.preview) {
         list = list.filter((a) => a.id !== this.drag.preview.id).concat([this.drag.preview]);
       }
-      if (this.editing) list = list.filter((a) => a.id !== this.editing.id);
-      return list;
+      if (this.editing && this.editing.field !== "label") list = list.filter((a) => a.id !== this.editing.id);
+      return this._numbered(list, this._doc);
+    }
+
+    /** Guide steps show their position as the marker number (and 3a, 3b… on extra callouts). */
+    _numbered(list, doc) {
+      if (!doc.isStep || !this.guide) return list;
+      return PS.guide.numbered(list, doc.markerId, this.guide.steps.indexOf(doc) + 1);
+    }
+
+    _displayAnnotationsFor(doc) {
+      return this._numbered(doc.state.annotations, doc);
     }
 
     _renderAnnotations() {
@@ -421,6 +406,10 @@
         const b = A().bbox(sel);
         s += `<rect x="${b.x - 4}" y="${b.y - 4}" width="${b.w + 8}" height="${b.h + 8}" fill="none" stroke="#3B82F6" stroke-width="1" stroke-dasharray="4 3"/>`;
         for (const hd of A().handles(sel)) s += handleMarkup(hd.x, hd.y);
+        if (sel.type === "callout" && sel.label && !(this.editing && this.editing.field === "label")) {
+          // Stage-only chip: the label goes to the legend, not onto the image.
+          s += `<text x="${b.x + b.w + 8}" y="${b.y + b.h / 2 + 4}" fill="#F9FAFB" font-size="12" font-weight="600" font-family="sans-serif" paint-order="stroke" stroke="#05131D" stroke-width="3">${escapeXml(PS.legend.plain(sel.label).slice(0, 80))}</text>`;
+        }
       }
       this.overlayEl.innerHTML = s;
     }
@@ -545,6 +534,8 @@
       this._on(this.menuEl, "click", (e) => this._onMenuClick(e));
       this._on(this.toastEl, "click", (e) => this._onToastClick(e));
       this._on(this.pillEl, "click", (e) => this._onPillClick(e));
+      this._on(this.stepbarEl, "click", (e) => this._onStepBarClick(e));
+      this.guidePanel.bind((target, type, fn, opts) => this._on(target, type, fn, opts));
       this._on(this.helpEl, "click", () => { this.helpEl.hidden = true; });
       this._on(this.viewportEl, "scroll", () => this._closeMenu(), { passive: true });
       // Keyboard: capture phase on window so page shortcuts never fire while the stage is open.
@@ -710,12 +701,32 @@
       const p = this._toScene(e);
       const hit = this._annotationAt(p);
       if (hit && hit.type === "text") this._editText(hit, false);
-      else if (hit && hit.type === "callout") {
-        this.commit("Renumber", (s) => {
-          const a = s.annotations.find((x) => x.id === hit.id);
-          if (a) a.number = a.number + 1;
-        });
-      }
+      else if (hit && hit.type === "callout") this._editLabel(hit);
+    }
+
+    /** Change the selected callout's number (+1 / −1). Guide steps number themselves. */
+    _bumpNumber(delta) {
+      const sel = this._selectedAnnotation();
+      if (!sel || sel.type !== "callout") return;
+      if (this._doc.isStep) { this.toast("Callout numbers follow the step order in a guide.", "info", 2500); return; }
+      if (typeof sel.number !== "number") return;
+      this.commit("Renumber", (s) => {
+        const a = s.annotations.find((x) => x.id === sel.id);
+        if (a) a.number = Math.max(1, a.number + delta);
+      });
+    }
+
+    /** Inline editor for a callout's legend label, next to the brick. */
+    _editLabel(a) {
+      this._finishEdit();
+      this.selected = a.id;
+      const bw = a.r * A().BRICK_W_RATIO;
+      const ta = this._makeEditor(a.cx + bw / 2 + 6, a.cy - 11, 160, 14, a.label || "");
+      ta.setAttribute("aria-label", "Callout label");
+      ta.dataset.mode = "label";
+      this.editing = { id: a.id, ta, annotation: a, field: "label" };
+      this._renderAll();
+      ta.focus({ preventScroll: true });
     }
 
     _updateHover(e) {
@@ -832,7 +843,8 @@
     }
 
     _nextNumber() {
-      return 1 + this.state.annotations.filter((a) => a.type === "callout").reduce((m, a) => Math.max(m, a.number), 0);
+      return 1 + this.state.annotations.filter((a) => a.type === "callout" && typeof a.number === "number")
+        .reduce((m, a) => Math.max(m, a.number), 0);
     }
 
     // ── Text annotations ───────────────────────────────────────────────────
@@ -884,6 +896,18 @@
       this.editing = null;
       const value = ed.ta.value;
       ed.ta.remove();
+      if (ed.field === "label") {
+        const label = value.replace(/\s+/g, " ").trim();
+        if (!cancel) {
+          this.commit("Label", (s) => {
+            const a = s.annotations.find((x) => x.id === ed.id);
+            if (!a) return;
+            if (label) a.label = label; else delete a.label;
+          });
+        }
+        this._renderAll();
+        return;
+      }
       if (ed.elementId) {
         if (!cancel && value !== ed.original) {
           this.commit("Edit text", (s) => { s.ops.push({ op: "setText", id: ed.elementId, text: value }); });
@@ -912,10 +936,16 @@
     _onKey(e) {
       if (!this._isStageEvent()) return;
       const path = e.composedPath ? e.composedPath() : [];
-      const inEditor = path.some((n) => n && n.classList && (n.classList.contains("ps-editor")));
-      if (inEditor) return; // the editor's own handler stops propagation towards the page
+      const inEditor = path.some((n) => n && ((n.classList && n.classList.contains("ps-editor")) ||
+        (n.dataset && n.dataset.psInput !== undefined)));
+      if (inEditor) return; // editors and panel fields stop propagation towards the page themselves
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (this.guidePanel.visible) {
+        if (key === "Escape") { e.preventDefault(); this.closeGuidePanel(); }
+        e.stopImmediatePropagation();
+        return;
+      }
       let handled = true;
       if (key === "Escape") {
         if (!this.helpEl.hidden) this.helpEl.hidden = true;
@@ -936,7 +966,9 @@
       else if (key === "Enter" && this.selected) {
         const sel = this._selectedAnnotation();
         if (sel && sel.type === "text") this._editText(sel, false);
-      } else if (key === "Control" || key === "Meta" || key === "Shift" || key === "Alt") handled = false;
+        else if (sel && sel.type === "callout") this._editLabel(sel);
+      } else if ((key === "+" || key === "=" || key === "-") && this.selected) this._bumpNumber(key === "-" ? -1 : 1);
+      else if (key === "Control" || key === "Meta" || key === "Shift" || key === "Alt") handled = false;
       else {
         const tool = TOOLS.find((t) => t.key === key);
         if (tool) this._setTool(tool.id);
@@ -1053,6 +1085,8 @@
       else if (action === "copy") this.copy();
       else if (action === "scan") this.scanPii();
       else if (action === "retake") this.retake();
+      else if (action === "record") this.startRecording();
+      else if (action === "guide") this.openGuide();
       else if (action === "help") this._toggleHelp();
       else if (action === "close") this.close();
     }
@@ -1084,7 +1118,13 @@
         const widths = [2, 3, 5, 8].map((w) => `<button class="ps-chip" data-width="${w}" aria-pressed="${w === this.width}">${w}px</button>`).join("");
         const bgs = [["#05131D", "Dark label"], ["#FFFFFF", "Light label"], ["", "No background"]]
           .map(([c, l]) => `<button class="ps-chip" data-textbg="${c}" aria-pressed="${(this.textBg || "") === c}">${l}</button>`).join("");
-        return `<h4>Colour</h4><div class="ps-swatches">${sw}</div><h4>Stroke</h4><div class="ps-row">${widths}</div><h4>Text labels</h4><div class="ps-row">${bgs}</div>`;
+        const sel = this._selectedAnnotation();
+        const callout = sel && sel.type === "callout"
+          ? `<h4>Callout</h4><div class="ps-row"><button class="ps-chip" data-callout-num="-1" aria-label="Lower number">−</button>` +
+            `<button class="ps-chip" data-callout-num="1" aria-label="Higher number">+</button></div>` +
+            item(`data-callout-label="1"`, "Label…", "Shown in the legend · double-click a callout")
+          : "";
+        return `<h4>Colour</h4><div class="ps-swatches">${sw}</div><h4>Stroke</h4><div class="ps-row">${widths}</div><h4>Text labels</h4><div class="ps-row">${bgs}</div>${callout}`;
       }
       if (name === "simplify") {
         const f = new Set(this.state.filters);
@@ -1106,7 +1146,9 @@
           `<h4>Border</h4>` +
           item(`data-framestyle="none"`, "None", null, !fs, true) +
           item(`data-framestyle="shadow"`, "Padding + rounded shadow", "Polished look for docs", !!fs && fs.background !== "transparent", true) +
-          item(`data-framestyle="transparent"`, "Rounded shadow, transparent", null, !!fs && fs.background === "transparent", true);
+          item(`data-framestyle="transparent"`, "Rounded shadow, transparent", null, !!fs && fs.background === "transparent", true) +
+          `<h4>Legend</h4>` +
+          item(`data-legend="1"`, "Legend below image", "Numbered callout labels under the shot", !!this.state.legend);
       }
       if (name === "save") {
         return item(`data-save="png"`, "Save PNG", "Ctrl+S") + item(`data-save="svg"`, "Save SVG", "Vector annotations over the image · Ctrl+Shift+S") +
@@ -1114,6 +1156,8 @@
           item(`data-save="recipe"`, "Save recipe (.json)", "Re-generate this shot later, also headless in CI") +
           item(`data-save="load"`, "Load recipe…") +
           item(`data-save="copy-recipe"`, "Copy recipe to clipboard") +
+          `<h4>Legend</h4>` +
+          item(`data-save="legend"`, "Copy legend (Markdown)", "Numbered list of callout labels") +
           `<h4>Options</h4>` +
           item(`data-saveas="1"`, "Ask where to save each file", "Off: straight to Downloads/palikkashot/", this.saveAs);
       }
@@ -1150,8 +1194,11 @@
         this._refreshMenu();
         return;
       }
+      if (d.calloutNum) { this._bumpNumber(Number(d.calloutNum)); this._refreshMenu(); return; }
+      if (d.calloutLabel) { this._closeMenu(); const sel = this._selectedAnnotation(); if (sel && sel.type === "callout") this._editLabel(sel); return; }
+      if (d.legend) { this.commit("Legend", (s) => { s.legend = !s.legend; }); this._refreshMenu(); return; }
       if (d.saveas) { this.saveAs = !this.saveAs; this._saveSettings(); this._refreshMenu(); return; }
-      if (d.save) { this._closeMenu(); if (d.save === "load") this.pickRecipe(); else if (d.save === "copy-recipe") this.copyRecipe(); else this.save(d.save); return; }
+      if (d.save) { this._closeMenu(); if (d.save === "load") this.pickRecipe(); else if (d.save === "copy-recipe") this.copyRecipe(); else if (d.save === "legend") this.copyLegend(); else this.save(d.save); return; }
       if (d.pii) {
         this._closeMenu();
         if (d.pii === "anonymize") this.anonymizeAll();
@@ -1251,8 +1298,8 @@
     async renderOutput(format = "png") {
       await this.assetsReady;
       const opts = {
-        root: this.displayRoot, region: this._frame(), scale: this.state.scale, annotations: this.state.annotations,
-        assets: this.assets, frame: this.state.frameStyle,
+        root: this.displayRoot, region: this._frame(), scale: this.state.scale, annotations: this._displayAnnotationsFor(this._doc),
+        assets: this.assets, frame: this.state.frameStyle, legend: !!this.state.legend,
       };
       if (format === "svg") return PS.render.renderSvg(this.scene, opts);
       try {
@@ -1305,7 +1352,7 @@
 
     async save(format = "png") {
       try {
-        const base = `${slug(this.scene.title || location.hostname)}-${timestamp()}`;
+        const base = `${PS.slug(this.scene.title || location.hostname)}-${PS.timestamp()}`;
         if (format === "recipe") {
           const json = JSON.stringify(PS.recipe.fromState(this.scene, this.state), null, 2);
           await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, `palikkashot/${base}.recipe.json`, this.saveAs);
@@ -1326,6 +1373,14 @@
         console.error("[Palikkashot] save failed", err);
         this.toast(`Save failed: ${err.message}`, "error", 3500);
       }
+    }
+
+    /** Copy the callout legend as a Markdown list. */
+    copyLegend() {
+      const md = PS.legend.markdown(PS.legend.items(this._displayAnnotationsFor(this._doc)));
+      if (!md) { this.toast("No callout labels yet: double-click a callout to label it.", "info", 3000); return Promise.resolve(false); }
+      return navigator.clipboard.writeText(md).then(() => { this.toast("Legend copied.", "success", 1500); return true; },
+        () => { this.toast("Copy failed.", "error", 2000); return false; });
     }
 
     copyRecipe() {
@@ -1354,32 +1409,75 @@
       return warnings;
     }
 
-    /** Let the user interact with the live page, then snapshot again and re-anchor everything. */
-    retake() {
+    // ── Suspend: the live page is usable, only the corner pill remains ─────
+
+    _suspend(mode) {
       this._finishEdit();
       this._closeMenu();
-      this._retakeRecipe = PS.recipe.fromState(this.scene, this.state);
       this._suspended = true;
+      this._pillMode = mode;
       // Shrink the host to the corner pill so the live page is usable again.
       this.host.style.cssText = "all:initial;position:fixed;right:0;bottom:0;width:0;height:0;z-index:2147483647;display:block;";
       this.viewportEl.style.display = "none";
       this.dockEl.classList.add("ps-hidden");
       this.statusEl.classList.add("ps-hidden");
+      this.helpEl.hidden = true;
+      this.guidePanel.hide();
+      this.stepbarEl.hidden = true;
       this.toastEl.hidden = true;
-      this.pillEl.innerHTML = `<span>Use the page, then</span><button class="ps-chip" data-retake="go">Snapshot again</button><button class="ps-chip" data-retake="cancel">Back</button>`;
+      this._renderPill();
+      // Recording keeps the pill bottom-left: bottom-right is where pages put their action buttons.
+      this.pillEl.classList.toggle("ps-pill-left", mode === "record");
       this.pillEl.hidden = false;
     }
 
-    async _onPillClick(e) {
-      const b = e.target.closest("[data-retake]");
-      if (!b) return;
-      const go = b.dataset.retake === "go";
+    _resume() {
       this.pillEl.hidden = true;
+      this.pillEl.classList.remove("ps-flash");
+      this._pillMode = null;
       this.host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;display:block;";
       this.viewportEl.style.display = "";
       this.dockEl.classList.remove("ps-hidden");
       this.statusEl.classList.remove("ps-hidden");
       this._suspended = false;
+      this._updateStepBar();
+    }
+
+    _renderPill() {
+      if (this._pillMode === "retake") {
+        this.pillEl.innerHTML = `<span>Use the page, then</span><button class="ps-chip" data-retake="go">Snapshot again</button><button class="ps-chip" data-retake="cancel">Back</button>`;
+        return;
+      }
+      if (this._pillMode !== "record" || !this.guide) return;
+      const n = this.guide.steps.length;
+      const o = this.guide.options;
+      const status = this.recorder && this.recorder.limited ? `Limit reached · ${plural(n, "step")}: stop to review`
+        : this._pillFlash || `Recording · ${plural(n, "step")}`;
+      this.pillEl.innerHTML = `<span class="ps-rec-dot" aria-hidden="true"></span><span class="ps-rec-count" data-rec-count>${escapeXml(status)}</span>` +
+        `<button class="ps-chip" data-rec="frame" title="Frame of new steps: the clicked element's container, or the whole viewport">Frame: ${o.frameMode === "viewport" ? "Viewport" : "Auto"}</button>` +
+        `<button class="ps-chip" data-rec="anon" aria-pressed="${o.anonymizeTyped}" title="Swap typed text for fake data in the screenshots">Anonymize typed</button>` +
+        `<button class="ps-chip" data-rec="stop">Stop</button><button class="ps-chip" data-rec="discard">Discard</button>`;
+    }
+
+    _flashPill(text) {
+      clearTimeout(this._flashTimer);
+      this._pillFlash = text;
+      this.pillEl.classList.add("ps-flash");
+      this._renderPill();
+      this._flashTimer = setTimeout(() => {
+        this._pillFlash = null;
+        this.pillEl.classList.remove("ps-flash");
+        this._renderPill();
+      }, 1200);
+    }
+
+    async _onPillClick(e) {
+      const rec = e.target.closest("[data-rec]");
+      if (rec) { this._onRecordPill(rec.dataset.rec); return; }
+      const b = e.target.closest("[data-retake]");
+      if (!b) return;
+      const go = b.dataset.retake === "go";
+      this._resume();
       if (!go) return;
       this.host.style.visibility = "hidden";
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1388,9 +1486,7 @@
       this._snapshot(photo ? { dataUrl: photo } : null);
       document.documentElement.appendChild(this.host);
       this.host.style.visibility = "";
-      const { width: w, height: h } = this.scene;
-      for (const el of [this.canvasEl, this.hitEl]) { el.style.width = `${w}px`; el.style.height = `${h}px`; }
-      for (const el of [this.annEl, this.overlayEl]) { el.setAttribute("width", w); el.setAttribute("height", h); el.setAttribute("viewBox", `0 0 ${w} ${h}`); }
+      this._mountScene(this.scene);
       const { state, warnings } = PS.recipe.toState(this.scene, this._retakeRecipe);
       state.salt = this.state.salt;
       if (!this._retakeRecipe.frame || !this._retakeRecipe.frame.target) state.frame = this._retakeRecipe.frame;
@@ -1402,6 +1498,329 @@
       this.viewportEl.scrollTop = this.scene.viewport.y;
       this._loadAssets();
       if (warnings.length) this.toast(`${warnings.length} anchor(s) not found: ${warnings[0]}`, "info", 4000);
+    }
+
+    /** Let the user interact with the live page, then snapshot again and re-anchor everything. */
+    retake() {
+      if (this._doc.isStep) return;
+      this._retakeRecipe = PS.recipe.fromState(this.scene, this.state);
+      this._suspend("retake");
+    }
+
+    // ── Guide: recording ───────────────────────────────────────────────────
+
+    /** Start (or continue) recording a guide. opts go to PS.Recorder (maxSteps, maxElements, …). */
+    startRecording(opts = {}) {
+      if (this.recorder) return;
+      const base = this._baseDoc || this._doc;
+      const st = this._doc.state;
+      if (!this._doc.isStep && (st.annotations.length || st.ops.length || st.filters.length)) this._persist(true);
+      if (!this.guide) {
+        this.guide = {
+          id: PS.uid("guide"), title: document.title || location.hostname, steps: [], assets: new Map(),
+          options: { frameMode: "auto", anonymizeTyped: true, includeRecipes: false },
+        };
+        this._baseDoc = base;
+      }
+      const g = this.guide;
+      this._recordFrom = g.steps.length;
+      this._slowWarned = false;
+      const scenes = new Set(g.steps.map((st) => st.scene));
+      this.recorder = new PS.Recorder({
+        host: this.host, color: this.color, frameMode: g.options.frameMode, anonymizeTyped: g.options.anonymizeTyped,
+        startCount: g.steps.length, startElements: [...scenes].reduce((n, sc) => n + sc.origMap.size, 0), ...opts,
+        onStep: (raw) => this._onRecordedStep(raw),
+        onLimit: () => this._renderPill(),
+      });
+      this._suspend("record");
+      this.recorder.start();
+    }
+
+    _onRecordedStep(raw) {
+      const g = this.guide;
+      const base = (this._baseDoc || this._doc).state;
+      const draft = PS.guide.instruction(raw.action);
+      const marker = { id: PS.uid("ann"), ...raw.marker, label: draft, anchor: { target: raw.target, ref: raw.rect, mode: "pin" } };
+      const state = {
+        ...PS.recipe.emptyState(), scale: base.scale, frameStyle: clone(base.frameStyle), salt: base.salt,
+        frame: raw.frame, ops: raw.ops, annotations: [marker],
+      };
+      const step = {
+        isStep: true, id: PS.uid("step"), scene: raw.scene, state, stack: new PS.CommandStack(() => this._updateButtons()),
+        assets: g.assets, markerId: marker.id, marker: clone(marker), draft, action: raw.action, target: raw.target,
+        url: raw.url, title: raw.title, at: raw.at, snapshotMs: raw.snapshotMs, thumb: null, thumbKey: null,
+      };
+      g.steps.push(step);
+      // Written on every step: if the page unloads mid-recording, the next stage tells the user why.
+      PS.platform.storage.set(INTERRUPTED_KEY, { title: g.title, steps: g.steps.length, at: Date.now() });
+      const n = g.steps.length;
+      // After the synchronous snapshot, never during it.
+      setTimeout(() => {
+        if (this._pillMode === "record") this._flashPill(`Step ${n} recorded`);
+        if (raw.snapshotMs > SLOW_SNAPSHOT_MS && !this._slowWarned) {
+          this._slowWarned = true;
+          this.toast(`Snapshots are slow on this page (${(raw.snapshotMs / 1000).toFixed(1)} s per click). ` +
+            "Set Frame: Viewport or record fewer steps.", "info", 7000);
+        }
+      }, 0);
+    }
+
+    _onRecordPill(action) {
+      const g = this.guide;
+      if (!g) return;
+      if (action === "stop") this.stopRecording();
+      else if (action === "discard") {
+        const n = g.steps.length - this._recordFrom;
+        this.toast(`Discard ${plural(n, "recorded step")}?`, "info", 8000, [["Discard", () => this.discardRecording()], ["Keep", () => {}]]);
+      } else if (action === "frame") {
+        g.options.frameMode = g.options.frameMode === "viewport" ? "auto" : "viewport";
+        if (this.recorder) this.recorder.opts.frameMode = g.options.frameMode;
+        this._renderPill();
+      } else if (action === "anon") {
+        g.options.anonymizeTyped = !g.options.anonymizeTyped;
+        if (this.recorder) this.recorder.opts.anonymizeTyped = g.options.anonymizeTyped;
+        this._renderPill();
+      }
+    }
+
+    stopRecording() {
+      if (!this.recorder) return;
+      this.recorder.stop();
+      this.recorder = null;
+      PS.platform.storage.set(INTERRUPTED_KEY, null);
+      this._resume();
+      if (!this.guide.steps.length) {
+        this.discardGuide();
+        this.toast("No steps recorded: click buttons, links or fields while recording.", "info", 3500);
+        return;
+      }
+      this.openGuide();
+    }
+
+    /** Drop the steps of the current recording (earlier steps of the guide stay). */
+    discardRecording() {
+      if (this.recorder) { this.recorder.stop(); this.recorder = null; }
+      PS.platform.storage.set(INTERRUPTED_KEY, null);
+      this._resume();
+      if (!this.guide) return;
+      this.guide.steps.splice(this._recordFrom);
+      if (!this.guide.steps.length) { this.discardGuide(); this.toast("Recording discarded.", "info", 1500); return; }
+      this.openGuide();
+    }
+
+    // ── Guide: steps ───────────────────────────────────────────────────────
+
+    _activateDoc(doc) {
+      this._finishEdit();
+      this._closeMenu();
+      this._doc = doc;
+      this.selected = null;
+      this.hover = null;
+      this.hits = [];
+      this.drag = null;
+      this._mountScene(doc.scene);
+      this._renderDisplay();
+      this._renderAll();
+      this.viewportEl.scrollLeft = doc.scene.viewport.x;
+      this.viewportEl.scrollTop = doc.scene.viewport.y;
+      this._loadAssets();
+      this._updateStepBar();
+      this._updateButtons();
+    }
+
+    _updateStepBar() {
+      const doc = this._doc;
+      if (!doc.isStep || !this.guide || this._suspended) { this.stepbarEl.hidden = true; return; }
+      const i = this.guide.steps.indexOf(doc), n = this.guide.steps.length;
+      this.stepbarEl.innerHTML = `<button class="ps-chip" data-step-nav="prev" aria-label="Previous step" ${i <= 0 ? 'aria-disabled="true"' : ""}>‹</button>` +
+        `<span class="ps-stepbar-label">Step ${i + 1} of ${n}</span>` +
+        `<button class="ps-chip" data-step-nav="next" aria-label="Next step" ${i >= n - 1 ? 'aria-disabled="true"' : ""}>›</button>` +
+        `<button class="ps-chip" data-step-nav="guide">Guide</button>`;
+      this.stepbarEl.hidden = false;
+    }
+
+    _onStepBarClick(e) {
+      const b = e.target.closest("[data-step-nav]");
+      if (!b || !this.guide) return;
+      const i = this.guide.steps.indexOf(this._doc);
+      if (b.dataset.stepNav === "guide") this.openGuide();
+      else if (b.dataset.stepNav === "prev" && i > 0) this.openStep(i - 1);
+      else if (b.dataset.stepNav === "next" && i < this.guide.steps.length - 1) this.openStep(i + 1);
+    }
+
+    openGuide() {
+      if (!this.guide) return;
+      if (!this._doc.isStep && this.guide.steps.length) this._activateDoc(this.guide.steps[0]);
+      this._closeMenu();
+      this.helpEl.hidden = true;
+      this.guidePanel.show();
+    }
+
+    closeGuidePanel() {
+      this.guidePanel.hide();
+      if (this.guide && !this._doc.isStep && this.guide.steps.length) this._activateDoc(this.guide.steps[0]);
+    }
+
+    openStep(i) {
+      const step = this.guide && this.guide.steps[i];
+      if (!step) return;
+      this.guidePanel.hide();
+      if (step !== this._doc) this._activateDoc(step);
+    }
+
+    _markerOf(step) {
+      return step.state.annotations.find((a) => a.id === step.markerId) || null;
+    }
+
+    /** The step's instruction: its marker's label (the same text as the legend), else the recorded draft. */
+    stepInstruction(step) {
+      const m = this._markerOf(step);
+      const label = m && typeof m.label === "string" ? m.label.replace(/\s+/g, " ").trim() : "";
+      return label || step.draft;
+    }
+
+    setInstruction(i, value) {
+      const step = this.guide && this.guide.steps[i];
+      if (!step) return;
+      const text = String(value).replace(/\s+/g, " ").trim();
+      this._commitOn(step, "Instruction", (s) => {
+        const m = s.annotations.find((a) => a.id === step.markerId);
+        if (!m) return;
+        if (text) m.label = text; else delete m.label;
+      });
+    }
+
+    readdMarker(i) {
+      const step = this.guide && this.guide.steps[i];
+      if (!step || this._markerOf(step)) return;
+      this._commitOn(step, "Re-add marker", (s) => { s.annotations.push(clone(step.marker)); });
+      this.guidePanel.render();
+    }
+
+    moveStep(i, delta) {
+      const steps = this.guide && this.guide.steps;
+      const j = i + delta;
+      if (!steps || j < 0 || j >= steps.length) return;
+      [steps[i], steps[j]] = [steps[j], steps[i]];
+      this.guidePanel.render();
+      this._updateStepBar();
+      this._renderAnnotations();
+    }
+
+    deleteStep(i) {
+      const steps = this.guide && this.guide.steps;
+      if (!steps || !steps[i]) return;
+      const [removed] = steps.splice(i, 1);
+      if (removed === this._doc) {
+        if (steps.length) this._activateDoc(steps[Math.min(i, steps.length - 1)]);
+        else this._activateDoc(this._baseDoc);
+      }
+      this.guidePanel.render();
+      this._updateStepBar();
+      this.toast(`Step ${i + 1} deleted.`, "info", 8000, [["Undo", () => {
+        if (!this.guide) return;
+        this.guide.steps.splice(Math.min(i, this.guide.steps.length), 0, removed);
+        this.guidePanel.render();
+        this._updateStepBar();
+      }]]);
+    }
+
+    confirmDiscardGuide() {
+      if (!this.guide) return;
+      this.toast(`Discard the guide (${plural(this.guide.steps.length, "step")})?`, "info", 8000,
+        [["Discard", () => this.discardGuide()], ["Keep", () => {}]]);
+    }
+
+    discardGuide() {
+      this.guide = null;
+      this.guidePanel.hide();
+      const base = this._baseDoc;
+      this._baseDoc = null;
+      if (base && base !== this._doc) this._activateDoc(base);
+      this._updateStepBar();
+      this._updateButtons();
+    }
+
+    // ── Guide: output ──────────────────────────────────────────────────────
+
+    /** Render one step to a canvas (the active step included, from its state). opts: { scale, thumb } */
+    async renderStep(step, opts = {}) {
+      const scene = step.scene;
+      if (!scene._aligned) { PS.snapshot.mountOffscreen(scene)(); scene._aligned = true; }
+      const root = PS.recipe.derive(scene, step.state);
+      await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), this._fetch, this.guide.assets);
+      if (scene.fontCss == null) await PS.snapshot.collectFontCss(scene, this._fetch).catch(() => "");
+      const out = await PS.render.render(scene, {
+        root, region: step.state.frame || scene.viewport, scale: opts.scale || step.state.scale,
+        annotations: this._displayAnnotationsFor(step), assets: this.guide.assets,
+        frame: opts.thumb ? null : step.state.frameStyle, legend: !opts.thumb && !!step.state.legend,
+      });
+      return out.canvas;
+    }
+
+    guideMarkdown() {
+      const g = this.guide;
+      if (!g) return "";
+      const n = g.steps.length;
+      return PS.guide.markdown({
+        title: g.title,
+        steps: g.steps.map((st, i) => ({
+          instruction: this.stepInstruction(st),
+          image: PS.guide.fileName(i + 1, n),
+          legend: PS.legend.items(this._displayAnnotationsFor(st)).filter((it) => it.id !== st.markerId),
+        })),
+      });
+    }
+
+    copyGuideMarkdown() {
+      return navigator.clipboard.writeText(this.guideMarkdown()).then(
+        () => { this.toast("Guide Markdown copied.", "success", 1500); return true; },
+        () => { this.toast("Copy failed.", "error", 2000); return false; });
+    }
+
+    /** Download palikkashot/<guide>-<time>/guide.md + step-NN.png (+ recipes): no Save As dialogs. */
+    async exportGuide() {
+      const g = this.guide;
+      if (!g || !g.steps.length || this._exporting) return false;
+      this._exporting = true;
+      try {
+        const n = g.steps.length;
+        const dir = `palikkashot/${PS.slug(g.title || location.hostname)}-${PS.timestamp()}/`;
+        for (let i = 0; i < n; i++) {
+          this.toast(`Exporting ${i + 1}/${n}…`, "info", 60000);
+          const st = g.steps[i];
+          const canvas = await this.renderStep(st);
+          await PS.platform.download(canvas.toDataURL("image/png"), dir + PS.guide.fileName(i + 1, n), false);
+          canvas.width = 0;
+          canvas.height = 0;
+          if (g.options.includeRecipes) {
+            const recipe = PS.recipe.fromState(st.scene, { ...st.state, annotations: this._displayAnnotationsFor(st) });
+            const json = JSON.stringify(recipe, null, 2);
+            await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`,
+              dir + PS.guide.fileName(i + 1, n, "recipe.json"), false);
+          }
+        }
+        await PS.platform.download(`data:text/markdown;charset=utf-8,${encodeURIComponent(this.guideMarkdown())}`, `${dir}guide.md`, false);
+        this.toast(`Saved to Downloads/${dir}`, "success", 4000);
+        return true;
+      } catch (err) {
+        console.error("[Palikkashot] guide export failed", err);
+        this.toast(`Export failed: ${err.message}`, "error", 4000);
+        return false;
+      } finally {
+        this._exporting = false;
+      }
+    }
+
+    async _startupNotices() {
+      const gone = await PS.platform.storage.get(INTERRUPTED_KEY);
+      if (gone && gone.steps) {
+        PS.platform.storage.set(INTERRUPTED_KEY, null);
+        this.toast(`Recording on “${gone.title}” ended when the page navigated away (${plural(gone.steps, "step")} lost). ` +
+          "Guides cover one page; navigation inside an app is fine.", "info", 10000);
+        return;
+      }
+      await this._offerRestore();
     }
 
     // ── Toast & help ───────────────────────────────────────────────────────
@@ -1431,7 +1850,9 @@
         ["Shift+drag", "Square / circle"],
         ["Del", "Delete selection"], ["Arrows", "Nudge (Shift: 10 px)"], ["Ctrl+D", "Duplicate"],
         ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"], ["Ctrl+C", "Copy image"], ["Ctrl+S / Ctrl+Shift+S", "Save PNG / SVG"],
-        ["[", "Cycle redaction style (solid, pixelate, blur)"], ["Double-click", "Edit text label / bump step number"],
+        ["[", "Cycle redaction style (solid, pixelate, blur)"], ["Double-click", "Edit a text label, or a callout's legend label"],
+        ["+ / −", "Change the selected callout's number"],
+        ["Record (dock)", "Record a guide: use the page, every click becomes a step"],
         ["Esc", "Cancel, deselect, then close"],
       ]);
       this.helpEl.firstElementChild.innerHTML = `<h3>Palikkashot: frozen copy of the page</h3>` +
@@ -1465,7 +1886,7 @@
   }
 
   function CSS_escape(s) {
-    return globalThis.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/"/g, '\\"');
+    return globalThis.CSS && globalThis.CSS.escape ? globalThis.CSS.escape(s) : String(s).replace(/"/g, '\\"');
   }
 
   function handleMarkup(x, y) {
@@ -1510,14 +1931,8 @@
     return `${d.role || d.tag}${name}`;
   }
 
-  function slug(s) {
-    return String(s).toLowerCase().normalize("NFD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").slice(0, 40) || "screenshot";
-  }
-
-  function timestamp() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  function plural(n, word) {
+    return `${n} ${word}${n === 1 ? "" : "s"}`;
   }
 
   // ── Public API ───────────────────────────────────────────────────────────
@@ -1539,8 +1954,13 @@
       }
       return stage;
     },
+    /** Toolbar icon / shortcut: stop a recording, else close (a guide asks first), else open. */
     async toggle(opts) {
-      if (PS.ui.current) { PS.ui.current.close(); return null; }
+      const cur = PS.ui.current;
+      if (cur) {
+        if (cur.recorder) { cur.stopRecording(); return cur; }
+        return cur.close() === false ? cur : null;
+      }
       return PS.ui.open(opts);
     },
   };

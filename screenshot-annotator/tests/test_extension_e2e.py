@@ -100,6 +100,55 @@ class ExtensionE2ETest(unittest.TestCase):
         self.assertEqual(before, self.page.evaluate(BODY_HASH))
         self.assertEqual(self.errors, [])
 
+    def test_record_guide_and_export_folder(self):
+        self.page.goto(f"{self.base}/tests/fixtures/wizard.html", wait_until="load")
+        # Log the file names the extension asks the downloads API for (Playwright saves under GUID names).
+        self.sw.evaluate("""() => { globalThis.__dlNames = [];
+          if (!globalThis.__dlOrig) globalThis.__dlOrig = chrome.downloads.download.bind(chrome.downloads);
+          chrome.downloads.download = (o) => { globalThis.__dlNames.push(o.filename); return globalThis.__dlOrig(o); }; }""")
+        self.toggle()
+        self.page.wait_for_selector("#palikkashot-host .ps-dock")
+        self.page.click("[data-action=record]")
+        self.page.wait_for_selector(".ps-pill [data-rec=stop]")
+        self.page.click("#next1")
+        self.page.click("#monthly")
+        self.page.wait_for_function("() => window.__clicks.monthly === 1")
+        self.toggle()  # the toolbar shortcut stops the recording
+        self.page.wait_for_selector(".ps-guide:not([hidden]) .ps-guide-row")
+        self.assertEqual(self.page.locator(".ps-guide-row").count(), 2)
+        self.page.click("[data-guide-act=export]")
+        items = []
+        for _ in range(100):
+            names = self.sw.evaluate("globalThis.__dlNames")
+            items = self.sw.evaluate("chrome.downloads.search({ orderBy: ['-startTime'], limit: 3 })")
+            if len(names) == 3 and all(i["state"] == "complete" for i in items):
+                break
+            time.sleep(0.1)
+        names = self.sw.evaluate("globalThis.__dlNames")
+        self.assertEqual(len(names), 3, names)
+        folder = names[0].rsplit("/", 1)[0]
+        self.assertRegex(folder, r"^palikkashot/signup-wizard-\d{8}-\d{6}$")
+        self.assertEqual(names, [f"{folder}/step-01.png", f"{folder}/step-02.png", f"{folder}/guide.md"])
+        self.assertTrue(all(i["state"] == "complete" for i in items))
+        pngs = [i for i in items if i["mime"] == "image/png"]
+        self.assertEqual(len(pngs), 2, [i["mime"] for i in items])
+        for i in pngs:
+            with open(i["filename"], "rb") as fh:
+                self.assertGreater(decode_png(fh.read())[0], 100)
+        md = [i for i in items if i not in pngs][0]
+        with open(md["filename"], encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("1. Click **Next**", text)
+        self.assertIn("![Click Next](step-01.png)", text)
+        self.assertIn("![Select Monthly](step-02.png)", text)
+        # Closing asks first while a guide is open; discarding leaves the page as it was.
+        self.page.keyboard.press("Escape")
+        self.page.keyboard.press("Escape")
+        self.page.click(".ps-toast [data-toast='0']")
+        self.page.wait_for_selector("#palikkashot-host", state="detached")
+        self.assertFalse(self.page.evaluate("() => document.getElementById('step2').hidden"), "the page handled the clicks")
+        self.assertEqual(self.errors, [])
+
     def test_toolbar_icon_toggle_twice_reuses_injection(self):
         self.toggle()
         self.page.wait_for_selector("#palikkashot-host")

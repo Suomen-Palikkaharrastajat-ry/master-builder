@@ -28,6 +28,7 @@
     help: '<circle cx="8" cy="8" r="6.2"/><path d="M6.2 6.2a1.9 1.9 0 113 1.5c-.8.5-1.2.9-1.2 1.8"/><circle cx="8" cy="11.6" r=".4" fill="currentColor"/>',
     close: '<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>',
     chevron: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
+    guide: '<path d="M6 3.5h8M6 8h8M6 12.5h8"/><circle cx="2.8" cy="3.5" r=".9"/><circle cx="2.8" cy="8" r=".9"/><circle cx="2.8" cy="12.5" r=".9"/>',
     record: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5" fill="currentColor"/>',
   };
 

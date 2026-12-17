@@ -166,7 +166,7 @@
       case "ipv4": return `192.0.2.${1 + Math.floor(rand() * 254)}`; // TEST-NET-1
       case "ipv6": return `2001:db8::${Math.floor(rand() * 0xffff).toString(16)}`;
       case "url-secret": return value.replace(/([?&](?:token|key|secret|sig|signature|auth|code|session|sid)=)[^&\s]+/gi, "$1REDACTED");
-      case "password": return "•".repeat(Math.max(8, value.length));
+      case "password": return "••••••••"; // fixed length: never reveal the real length
       case "address": return `${PS.pick(rand, STREETS)} ${1 + Math.floor(rand() * 40)}, ${PS.pick(rand, CITIES)}`;
       case "date":
       case "number": return scrambleShape(value, rand);

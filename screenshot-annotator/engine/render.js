@@ -94,6 +94,7 @@
    *   vector      false → annotations rasterized into the PNG (default); true → left out (for SVG export)
    *   assets      Map url → dataUrl (from snapshot.inlineAssets)
    *   frame       { padding, radius, shadow, background } decorative frame around the shot
+   *   legend      true → labelled callouts listed in a band below the shot (inside the frame)
    * Returns { canvas, region, scale }.
    */
   async function render(scene, opts = {}) {
@@ -130,8 +131,26 @@
       }
     }
 
-    const out = opts.frame ? applyFrame(canvas, opts.frame, scale) : canvas;
+    const withLegend = opts.legend ? appendLegend(canvas, annotations, region, scale) : canvas;
+    const out = opts.frame ? applyFrame(withLegend, opts.frame, scale) : withLegend;
     return { canvas: out, region, scale };
+  }
+
+  function legendLayout(annotations, region) {
+    return PS.legend.layout(PS.legend.items(annotations), region.w);
+  }
+
+  /** A taller canvas: the shot, then the legend band (labelled callouts) below it. */
+  function appendLegend(canvas, annotations, region, scale) {
+    const lay = legendLayout(annotations, region);
+    if (!lay.height) return canvas;
+    const out = document.createElement("canvas");
+    out.width = canvas.width;
+    out.height = canvas.height + Math.round(lay.height * scale);
+    const ctx = out.getContext("2d");
+    ctx.drawImage(canvas, 0, 0);
+    PS.legend.drawCanvas(ctx, lay, 0, canvas.height, scale);
+    return out;
   }
 
   function normalizeRegion(r, scene) {
@@ -191,15 +210,17 @@
    */
   async function renderSvg(scene, opts = {}) {
     const scale = opts.scale || 1;
-    const { canvas, region } = await render(scene, { ...opts, vector: true, frame: null });
+    const { canvas, region } = await render(scene, { ...opts, vector: true, frame: null, legend: false });
     const png = canvas.toDataURL("image/png");
     const visible = (opts.annotations || []).filter((a) => a.type !== "redact");
     const inner = PS.annotations.toSvgMarkup(visible, { mode: "export", bounds: region });
+    const lay = opts.legend ? legendLayout(opts.annotations || [], region) : { height: 0 };
+    const h = region.h + lay.height;
     void scale;
     return `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<svg xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink" width="${region.w}" height="${region.h}" viewBox="${region.x} ${region.y} ${region.w} ${region.h}">` +
+      `<svg xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink" width="${region.w}" height="${h}" viewBox="${region.x} ${region.y} ${region.w} ${h}">` +
       `<image x="${region.x}" y="${region.y}" width="${region.w}" height="${region.h}" href="${png}"/>` +
-      `${inner}</svg>`;
+      `${inner}${lay.height ? PS.legend.svgMarkup(lay, region.x, region.y + region.h) : ""}</svg>`;
   }
 
   PS.render = { render, renderSvg, canvasToBlob, burnRedactions, sceneSvg, applyFrame, normalizeRegion };

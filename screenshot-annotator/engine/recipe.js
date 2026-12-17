@@ -1,9 +1,10 @@
 /* Palikkashot engine — recipe: the whole screenshot as replayable data.
  *
  * Stage state (all plain data):
- *   { ops, filters, keep, annotations, frame, scale, frameStyle, salt, options }
+ *   { ops, filters, keep, annotations, frame, scale, frameStyle, salt, options, legend }
  *   ops:   [{ op: 'hide'|'anonymize'|'anonymizeAll'|'setText', id?, text?, collapse? }]
  *   keep:  [data-ps-id] — elements exempt from display filters
+ *   legend: true → callout labels are listed in a band below the image (legend.js)
  * The displayed DOM is always derive(scene, state): pristine clone → ops → filters. Undo/redo just
  * swaps state objects.
  *
@@ -18,7 +19,7 @@
   function emptyState() {
     return {
       ops: [], filters: [], keep: [], annotations: [], frame: null, scale: 1,
-      frameStyle: null, salt: "", options: { keepHeadings: false },
+      frameStyle: null, salt: "", options: { keepHeadings: false }, legend: false,
     };
   }
 
@@ -72,6 +73,7 @@
       frameStyle: state.frameStyle,
       salt: state.salt,
       options: state.options,
+      legend: !!state.legend,
       filters: state.filters.slice(),
       keep: state.keep.map((id) => describeId(scene, id)).filter(Boolean),
       ops,
@@ -97,6 +99,7 @@
     state.salt = typeof recipe.salt === "string" ? recipe.salt : "";
     state.scale = Number(recipe.scale) || 1;
     state.frameStyle = recipe.frameStyle || null;
+    state.legend = !!recipe.legend;
     state.options = { keepHeadings: !!(recipe.options && recipe.options.keepHeadings) };
     state.keep = (recipe.keep || []).map((k) => idFor(k, "keep")).filter(Boolean);
     for (const op of recipe.ops || []) {
@@ -140,7 +143,7 @@
     await PS.snapshot.collectFontCss(scene, opts.fetcher);
     const region = state.frame || scene.viewport;
     const renderOpts = { root, region, scale: state.scale, annotations: state.annotations, assets,
-      frame: state.frameStyle };
+      frame: state.frameStyle, legend: state.legend };
     if (opts.format === "svg") {
       return { svg: await PS.render.renderSvg(scene, renderOpts), warnings };
     }

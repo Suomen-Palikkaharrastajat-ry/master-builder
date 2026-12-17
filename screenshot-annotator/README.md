@@ -36,10 +36,29 @@ so the live page is never modified.
   even if the button moved.
 - **Retake**: interact with the live page (open a menu, fill a form), snapshot again, and every
   annotation is re-anchored.
+- **Record a guide**: press *Record* in the dock and use the live page normally. Every click on a
+  button, link, checkbox or option, and every field you type into or select from, becomes a
+  step. A step is a snapshot taken just before the click, with a numbered marker on the element,
+  a frame around its container (or the viewport), and a draft instruction such as
+  "Click **Save**" or "Type in **Email**". Typed text never appears in instructions, passwords
+  are never read, and typed values are swapped for fake data in the screenshots (*Anonymize
+  typed*, on by default). *Stop* (or the toolbar shortcut) opens the guide panel:
+  - Edit, reorder or delete steps. Click a thumbnail to edit that step with every tool and its
+    own undo history.
+  - *Export folder* saves `Downloads/palikkashot/<guide>-<time>/guide.md`, `step-01.png`, and so
+    on, plus optional recipes. *Copy Markdown* copies the guide text.
+
+  A recording covers one page, including navigation inside a single-page app. A full page load
+  ends it, and the next time Palikkashot opens it says so.
+- **Legend**: double-click a callout (or select it and press Enter) to give it a label. *Save ▸
+  Copy legend* copies the labels as a numbered Markdown list. *Frame size ▸ Legend below image*
+  draws them under the shot, in PNG and SVG. In a guide, the step marker's label is the step's
+  instruction.
 - Annotations are remembered per page; reopening offers to restore the last setup.
 
-Press `?` in the stage for all shortcuts. Tool letters only work while the stage is open, and
-key presses never reach the page underneath.
+Press `?` in the stage for all shortcuts. `+` and `−` change the selected callout's number. Tool
+letters only work while the stage is open, and key presses never reach the page underneath.
+While a guide is recording, the stage is out of the way and the page gets every key and click.
 
 ## Regenerating screenshots headless
 
@@ -153,8 +172,9 @@ served on port 1234:
 
 | Path | Purpose |
 |---|---|
-| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `annotations`, `render` (foreignObject → canvas, redaction burn-in, SVG), `anchor`, `recipe` |
-| `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), icons, content entry (`main.js`) |
+| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `annotations`, `render` (foreignObject → canvas, redaction burn-in, SVG), `anchor`, `legend` (callout labels), `guide` (instruction text, step frames, guide Markdown), `recipe` |
+| `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), its CSS (`styles.js`), the guide recorder (`recorder.js`) and panel (`guide-panel.js`), icons, content entry (`main.js`) |
+| `background.js` `CONTENT_FILES` | The one list of content scripts in load order. The tests and the runner read it |
 | `platform.js` | The only content-side file that touches `chrome.*`/`browser.*`; falls back to web APIs in tests |
 | `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads |
 | `runner/` | Headless recipe runner |
@@ -180,5 +200,8 @@ Known limits:
 - Cross-origin iframes, and canvases or videos that cannot be read back, become a "photo patch"
   from the visible viewport, or a hatched placeholder when they are off-screen.
 - Fixed elements are frozen where they were at snapshot time.
+- While a guide is recording, each recorded click waits for a synchronous snapshot: about 0.1 s on
+  small pages, up to about a second on very large ones. A guide holds at most 40 steps. Cross-origin
+  iframes appear as placeholders in guide steps, because there is no viewport photo.
 - Firefox is covered by `web-ext lint` and manual testing only, because Playwright's Firefox
   cannot load extensions.

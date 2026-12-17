@@ -5,7 +5,7 @@
  *   ellipse   { x, y, w, h, color, width }
  *   arrow     { x1, y1, x2, y2, color, width }
  *   text      { x, y, text, color, size, bg }          (bg: fill colour or null)
- *   callout   { cx, cy, r, color, number }             (LEGO-brick badge)
+ *   callout   { cx, cy, r, color, number, label? }     (LEGO-brick badge; number may be "3a"; label → legend)
  *   highlight { x, y, w, h, color }                    (translucent marker)
  *   redact    { x, y, w, h, style }                    (solid | pixelate | blur; burned in at render)
  *   spotlight { x, y, w, h }                           (dims everything outside)
@@ -218,8 +218,10 @@
     for (const sx of [x0 + bw * 0.108, x0 + bw * 0.603]) {
       s += `<rect x="${sx}" y="${topStudY}" width="${studW}" height="${studH}" fill="${fill}" stroke="#05131D" stroke-width="${sw}"/>`;
     }
+    const digits = String(a.number).length;
+    const fontSize = Math.max(8, bodyH * 0.65 * (digits > 2 ? 2 / digits : 1));
     s += `<text x="${a.cx}" y="${bodyY + bodyH / 2 + 1}" text-anchor="middle" dominant-baseline="middle" ` +
-      `fill="${contrastText(a.color)}" font-size="${Math.max(10, bodyH * 0.65)}" font-weight="700" ` +
+      `fill="${contrastText(a.color)}" font-size="${fontSize}" font-weight="700" ` +
       `font-family="${esc(FONT_STACK)}">${esc(a.number)}</text></g>`;
     return s;
   }
@@ -324,7 +326,16 @@
 
   // ── Serialization ────────────────────────────────────────────────────────
 
-  const NUM_FIELDS = ["x", "y", "w", "h", "x1", "y1", "x2", "y2", "cx", "cy", "r", "size", "width", "number"];
+  const NUM_FIELDS = ["x", "y", "w", "h", "x1", "y1", "x2", "y2", "cx", "cy", "r", "size", "width"];
+  const LABEL_MAX = 500;
+
+  /** Callout numbers: finite numbers, numeric strings, or short tokens such as "3a". */
+  function sanitizeNumber(v) {
+    if (typeof v === "number") return Number.isFinite(v) ? v : 1;
+    if (typeof v !== "string") return 1;
+    if (/^\d{1,6}$/.test(v)) return Number(v);
+    return /^[0-9A-Za-z]{1,4}$/.test(v) ? v : 1;
+  }
 
   /** Validate and normalize an annotation coming from JSON. Returns null when invalid. */
   function sanitize(raw) {
@@ -340,6 +351,8 @@
     if (typeof raw.color === "string") a.color = raw.color;
     if (typeof raw.bg === "string" || raw.bg === null) a.bg = raw.bg;
     if (typeof raw.text === "string") a.text = raw.text;
+    if (raw.type === "callout" && raw.number !== undefined) a.number = sanitizeNumber(raw.number);
+    if (raw.type === "callout" && typeof raw.label === "string") a.label = raw.label.slice(0, LABEL_MAX);
     if (raw.type === "redact") a.style = REDACT_STYLES.includes(raw.style) ? raw.style : "solid";
     if (raw.anchor && typeof raw.anchor === "object") a.anchor = raw.anchor;
     const need = {

@@ -8,6 +8,7 @@ import functools
 import http.server
 import os
 import socketserver
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -15,9 +16,13 @@ from pathlib import Path
 from playwright.sync_api import Browser, Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE_FILES = ["core.js", "annotations.js", "anonymize.js", "snapshot.js", "filters.js", "render.js",
-                "anchor.js", "recipe.js"]
-UI_FILES = ["platform.js", "ui/icons.js", "ui/stage.js"]
+sys.path.insert(0, str(ROOT / "runner"))
+from palikkashot_run import content_files  # noqa: E402  (background.js CONTENT_FILES is the single source)
+
+CONTENT_FILES = content_files()
+ENGINE_FILES = [f.removeprefix("engine/") for f in CONTENT_FILES if f.startswith("engine/")]
+# Everything but the content-script entry, which wires extension messages and is not needed in plain pages.
+UI_FILES = [f for f in CONTENT_FILES if not f.startswith("engine/") and f != "ui/main.js"]
 LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--font-render-hinting=none"]
 
 

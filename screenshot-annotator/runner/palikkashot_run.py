@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,7 +32,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import drift  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE = ["core.js", "annotations.js", "anonymize.js", "snapshot.js", "filters.js", "render.js", "anchor.js", "recipe.js"]
+
+
+def content_files() -> list[str]:
+    """Extension content scripts in load order. background.js CONTENT_FILES is the single source."""
+    src = (ROOT / "background.js").read_text(encoding="utf-8")
+    m = re.search(r"const CONTENT_FILES = \[(.*?)\];", src, re.S)
+    if not m:
+        raise RuntimeError("CONTENT_FILES not found in background.js")
+    return re.findall(r'"([^"]+)"', m.group(1))
+
+
+ENGINE = [f.removeprefix("engine/") for f in content_files() if f.startswith("engine/")]
 LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--font-render-hinting=none"]
 
 # Determinism: finish CSS animations/transitions instantly and hide text carets before any page script runs,

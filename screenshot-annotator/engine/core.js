@@ -107,6 +107,18 @@
     return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
   }
 
+  /** File-name-safe slug ("Sign up – Step 1" → "sign-up-step-1"). */
+  function slug(s) {
+    return String(s).toLowerCase().normalize("NFD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-")
+      .replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "screenshot";
+  }
+
+  /** Local time as 20250101-120000 (file names). */
+  function timestamp(d = new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
   /** Brand palette (packages/design-tokens rainbow + brand colours). */
   const COLORS = [
     { hex: "#F2705E", label: "Salmon" },
@@ -132,6 +144,8 @@
     padRect,
     CommandStack,
     uid,
+    slug,
+    timestamp,
     COLORS,
   });
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

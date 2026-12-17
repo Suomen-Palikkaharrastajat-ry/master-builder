@@ -343,7 +343,8 @@
         } else if (src.type !== "file" && src.type !== "password") {
           el.setAttribute("value", src.value);
         } else if (src.type === "password") {
-          el.setAttribute("value", src.value ? "•".repeat(src.value.length) : "");
+          // Fixed-length mask: never reveal how long the password is.
+          el.setAttribute("value", src.value ? "••••••••" : "");
           el.setAttribute("type", "text");
         }
       }

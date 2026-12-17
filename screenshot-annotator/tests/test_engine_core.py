@@ -131,6 +131,14 @@ class AnonymizeTest(BrowserCase):
         self.assertRegex(r["scramble"], r"^[A-Z]{2}-\d\d [a-z]{2}$")
         self.assertEqual(r["classify"], ["name", "email", "date", "password", "text"])
 
+    def test_password_fakes_never_reveal_length(self):
+        r = self.js("() => ['a', 'correct horse battery staple'].map(v => Palikkashot.anonymize.fake(v, 'password'))")
+        self.assertEqual(r, ["\u2022" * 8, "\u2022" * 8])
+        masked = self.js("""() => { const i = document.createElement('input'); i.type = 'password'; i.value = 'x'.repeat(23);
+          document.body.appendChild(i); const s = Palikkashot.snapshot.snapshot(); i.remove();
+          return s.el.querySelector('input[type=text][value]:not([data-ps-orig-id])') ? [...s.el.querySelectorAll('input')].map(e => e.getAttribute('value')).pop() : null; }""")
+        self.assertEqual(masked, "\u2022" * 8)
+
 
 if __name__ == "__main__":
     unittest.main()

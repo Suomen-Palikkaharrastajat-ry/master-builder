@@ -7,6 +7,7 @@
 
 const api = globalThis.browser ?? globalThis.chrome;
 
+// The single list of content scripts, in load order. tests/helpers.py and runner/ parse it.
 const CONTENT_FILES = [
   "engine/core.js",
   "engine/annotations.js",
@@ -16,8 +17,13 @@ const CONTENT_FILES = [
   "engine/render.js",
   "engine/anchor.js",
   "engine/recipe.js",
+  "engine/legend.js",
+  "engine/guide.js",
   "platform.js",
   "ui/icons.js",
+  "ui/styles.js",
+  "ui/recorder.js",
+  "ui/guide-panel.js",
   "ui/stage.js",
   "ui/main.js",
 ];
