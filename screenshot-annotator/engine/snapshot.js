@@ -285,6 +285,15 @@
         scene.fixups.push({ id, kind: "sticky", rect: docRect });
       }
 
+      // Clones are pictures: scroll offsets are emulated with `translate` on the children (below),
+      // so scrollable overflow becomes a plain clip and no scrollbars are painted.
+      if (src.tagName !== "HTML" && src.tagName !== "BODY") {
+        for (const axis of ["overflow-x", "overflow-y"]) {
+          const v = cs.getPropertyValue(axis);
+          if (v === "auto" || v === "scroll") overrides[axis] = "hidden";
+        }
+      }
+
       // Replaced/unclonable content.
       let el;
       const tag = src.tagName;

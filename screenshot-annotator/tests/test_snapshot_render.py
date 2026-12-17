@@ -45,6 +45,7 @@ class SnapshotTest(BrowserCase):
             links: s.el.querySelectorAll('a[href]').length,
             origMapped: s.orig(byOrig('user-name').dataset.psId) === document.getElementById('user-name'),
             scrolledKid: byOrig('scroller').firstElementChild.style.translate,
+            scrollerOverflow: [byOrig('scroller').style.overflowX, byOrig('scroller').style.overflowY],
           };
         }""")
         self.assertEqual(r["note"], "Typed by user")
@@ -56,6 +57,7 @@ class SnapshotTest(BrowserCase):
         self.assertEqual(r["links"], 0)
         self.assertTrue(r["origMapped"])
         self.assertEqual(r["scrolledKid"], "0px -40px")
+        self.assertEqual(r["scrollerOverflow"], ["hidden", "hidden"], "clones never paint scrollbars")
 
     def test_ua_styled_inherited_props_survive(self):
         r = self.js("""() => {
