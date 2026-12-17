@@ -1,0 +1,125 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/signup",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 340,
+    "y": 157,
+    "w": 644,
+    "h": 969,
+    "target": {
+      "tag": "form",
+      "id": "signup-form",
+      "testAttr": "data-testid",
+      "testId": "signup-form",
+      "name": "Event Brick Days 2026 (14 March) Build night (2 April) Parts swap meet (19 April",
+      "css": "#signup-form"
+    },
+    "pad": 56,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "callout",
+      "cx": 937.2753254019487,
+      "cy": 340,
+      "number": 1,
+      "label": "Your full name",
+      "anchor": {
+        "target": {
+          "tag": "input",
+          "id": "su-name",
+          "role": "textbox",
+          "name": "Full name",
+          "css": "#su-name"
+        },
+        "ref": {
+          "x": 373,
+          "y": 318,
+          "w": 534,
+          "h": 44
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "rect",
+      "x": 367,
+      "y": 400,
+      "w": 546,
+      "h": 56,
+      "anchor": {
+        "target": {
+          "tag": "input",
+          "id": "su-email",
+          "role": "textbox",
+          "name": "Email",
+          "css": "#su-email"
+        },
+        "ref": {
+          "x": 373,
+          "y": 406,
+          "w": 534,
+          "h": 44
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-3",
+      "type": "inset",
+      "sx": 367,
+      "sy": 988.84375,
+      "sw": 108.3125,
+      "sh": 108.3125,
+      "x": 499.3125,
+      "y": 909.375,
+      "zoom": 2,
+      "anchor": {
+        "target": {
+          "tag": "button",
+          "id": "su-submit",
+          "role": "button",
+          "name": "Sign up",
+          "css": "#su-submit"
+        },
+        "ref": {
+          "x": 373,
+          "y": 1021,
+          "w": 96.3125,
+          "h": 44
+        },
+        "mode": "wrap"
+      }
+    }
+  ]
+}

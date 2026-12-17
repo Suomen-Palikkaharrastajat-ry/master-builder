@@ -26,6 +26,7 @@ place when the page is re-captured or a recipe is replayed after a UI change.</p
   <li><strong>Numbered step</strong> (<kbd>N</kbd>): a LEGO-brick badge that counts up. <kbd>+</kbd> and <kbd>−</kbd>
     change the selected one's number.</li>
   <li><strong>Highlighter</strong> (<kbd>H</kbd>) and <strong>spotlight</strong> (<kbd>L</kbd>), which dims everything outside the area.</li>
+  <li><strong>Zoom-in inset</strong> (<kbd>M</kbd>): magnify a small area in a bubble next to it. See <a href="#inset">below</a>.</li>
   <li><strong>Select</strong> (<kbd>S</kbd>): move, resize, nudge with the arrow keys, duplicate with
     <kbd>Ctrl</kbd>+<kbd>D</kbd>, delete with <kbd>Del</kbd>.</li>
 </ul>
@@ -35,9 +36,27 @@ turn snapping off.</p>
 <!-- @shot annotate-events | The demo's event cards with a red rectangle around the first Sign up button, two numbered callouts, and a legend below explaining them | A rectangle, two numbered steps with labels, and the legend under the image. -->
 <!-- @shot annotate-spotlight | The member profile card under a spotlight with the rest of the page dimmed, the email highlighted in yellow, and an arrow with a dark text label pointing at the fee account | Spotlight, highlighter, a numbered step, an arrow and a text label. -->
 
+<h2 class="type-h2" id="inset">Zoom-in insets</h2>
+<p>An inset (<kbd>M</kbd>) shows a small part of the page enlarged in a bubble, with a cone or a line back to the
+source. Drag over the area to magnify, or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click an element; the bubble is placed
+beside it inside the frame. The bubble is not a stretched screenshot: the source area is rendered again at the
+higher scale, so text stays sharp in PNG and SVG exports.</p>
+<ul>
+  <li>Drag the bubble to move it alone; drag the source outline to move both. The corner handles resize the source,
+    the handle on the bubble changes the zoom, and <kbd>+</kbd> / <kbd>−</kbd> step it (1.25× to 4×).</li>
+  <li>The colour menu switches between a rounded and a round bubble (round needs a square source) and between a
+    cone, a line or no connector.</li>
+  <li>The source is anchored to the element like other annotations: when a recipe is replayed after a UI change,
+    the source follows the element and the bubble keeps its distance.</li>
+  <li>Redactions apply inside the bubble too, and Simplify filters and fake data show up there as on the page.
+    Other annotations are not magnified.</li>
+</ul>
+<!-- @shot annotate-inset | The demo's active members table with two insets: the member count pill magnified three times in a round bubble with a line, and one member's set count magnified in a rounded bubble with a cone | A round inset with a line and a rounded one with a cone, both at 3×. -->
+<!-- @shot ui-inset-stage | Palikkashot's stage with an inset selected: a town name in the members table outlined, and the same name twice as large in a bubble beside it, with resize handles | Editing an inset: corner handles on the source, a zoom handle on the bubble. -->
+
 <h2 class="type-h2" id="style">Colour and stroke</h2>
 <p>The colour menu sets the colour and stroke width for new annotations, or for the selected one, and the
-background of text labels.</p>
+background of text labels. A team can share these as a <a href="styles.html#team">style file</a>.</p>
 <!-- @shot ui-menu-style | The colour and stroke menu with colour swatches, stroke widths and text label backgrounds -->
 
 <h2 class="type-h2" id="labels">Labels and legends</h2>

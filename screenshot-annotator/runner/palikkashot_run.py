@@ -14,6 +14,12 @@ With --compare the image is not written; it is compared with the existing one (t
 report (report.json, summary.md, *.diff.png, *.actual.png) goes to --report-dir. Exit status:
 0 nothing changed, 1 drift (changed or missing baseline, or anchor warnings with --strict),
 2 errors. --update implies --compare and rewrites changed or missing baselines.
+
+--style FILE applies a team style file (engine/style.js) to every recipe: by default it only fills what a
+recipe leaves out (recipe values win); with --style-override its appearance values (colours, stroke widths,
+sizes, text background, inset shape and connector, border, scale, legend) win. Geometry, text, anchors,
+filters, privacy operations and redaction styles are never changed. An invalid style file exits 2 before
+any image is written.
 """
 from __future__ import annotations
 
@@ -117,9 +123,10 @@ def render_recipe(browser, path: Path, args: argparse.Namespace) -> Rendered:
         for f in ENGINE:
             page.add_script_tag(path=str(ROOT / "engine" / f))
         result = page.evaluate(
-            """([recipe, format, proxy]) => Palikkashot.recipe.run(recipe, { format,
+            """([recipe, format, proxy, style, styleMode]) => Palikkashot.recipe.run(recipe, { format, style, styleMode,
                  fetcher: (u) => Palikkashot.snapshot.pageFetcher(`${location.origin}${proxy}?u=${encodeURIComponent(u)}`) })""",
-            [recipe, args.format, ASSET_PROXY])
+            [recipe, args.format, ASSET_PROXY, getattr(args, "style_obj", None),
+             "override" if getattr(args, "style_override", False) else "complement"])
         data = (result["svg"].encode("utf-8") if args.format == "svg"
                 else base64.b64decode(result["dataUrl"].split(",", 1)[1]))
         return Rendered(data, list(result.get("warnings") or []))
@@ -175,6 +182,37 @@ def run_compare(browser, recipes: list[Path], args: argparse.Namespace, report_d
     return report["exitCode"]
 
 
+class StyleError(Exception):
+    pass
+
+
+def load_style(browser, path: str) -> tuple[dict, list[str]]:
+    """Read and validate a style file with the engine's own validator (in a blank page). Raises StyleError."""
+    p = Path(path)
+    try:
+        raw = p.read_bytes()
+    except OSError as err:
+        raise StyleError(f"{path}: {err.strerror or err}") from err
+    if len(raw) > 64 * 1024:
+        raise StyleError(f"{path}: larger than 64 KB")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise StyleError(f"{path}: not UTF-8") from err
+    ctx = browser.new_context()
+    try:
+        page = ctx.new_page()
+        page.set_content("<!doctype html><title>style</title>")
+        for f in ENGINE:
+            page.add_script_tag(path=str(ROOT / "engine" / f))
+        res = page.evaluate("(text) => Palikkashot.style.validate(text)", text)
+    finally:
+        ctx.close()
+    if res["errors"]:
+        raise StyleError(f"{path}: " + "; ".join(res["errors"]))
+    return res["style"], list(res["warnings"])
+
+
 def run(args: argparse.Namespace) -> int:
     compare = args.compare or args.update
     args.update = bool(args.update)
@@ -192,6 +230,17 @@ def run(args: argparse.Namespace) -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=LAUNCH_ARGS)
         try:
+            if args.style:
+                try:
+                    args.style_obj, warnings = load_style(browser, args.style)
+                except StyleError as err:
+                    print(f"error: style: {err}", file=sys.stderr)
+                    return 2
+                for w in warnings:
+                    print(f"warning: {args.style}: {w}", file=sys.stderr)
+            elif args.style_override:
+                print("error: --style-override needs --style", file=sys.stderr)
+                return 2
             return run_compare(browser, recipes, args, report_dir) if compare else run_plain(browser, recipes, args)
         finally:
             browser.close()
@@ -221,6 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=int, default=30, help="seconds per page (default 30)")
     ap.add_argument("--strict", action="store_true", help="fail when an anchor cannot be resolved")
     ap.add_argument("--freeze-time", metavar="ISO", help="fix Date.now() to this time, e.g. 2025-01-01T12:00:00Z")
+    ap.add_argument("--style", metavar="FILE", help="team style file (JSON): fills what recipes leave out")
+    ap.add_argument("--style-override", action="store_true",
+                    help="with --style: the style's appearance values win over the recipes'")
     g = ap.add_argument_group("drift check")
     g.add_argument("--compare", action="store_true", help="compare with the existing images instead of writing them")
     g.add_argument("--update", action="store_true", help="like --compare, but rewrite changed or missing images")

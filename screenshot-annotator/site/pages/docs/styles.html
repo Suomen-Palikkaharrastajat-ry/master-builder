@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setups and team styles · Palikkashot docs</title>
+<meta name="description" content="One-click setups for frame, scale, border and filters, and team style files shared in a repository.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Setups and team styles</h1>
+<p class="lead">Setups put the frame, scale, border, legend and filters in place in one click. A team style file
+keeps everyone's screenshots in the same colours and sizes, in the extension and in CI.</p>
+
+<h2 class="type-h2" id="setups">Setups</h2>
+<p>Open <strong>Setups</strong> in the dock or press <kbd>Q</kbd>. The arrow keys move between setups,
+<kbd>Enter</kbd> applies one and <kbd>1</kbd>–<kbd>9</kbd> applies one directly. A setup is complete: it sets the
+frame, scale, border, legend and Simplify filters together, as one step that <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</p>
+<table class="keys">
+  <thead><tr><th scope="col">Setup</th><th scope="col">What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Doc hero shot</td><td>1280×800 frame, 2× scale, padded rounded border with a shadow, no filters</td></tr>
+    <tr><td>Inline detail</td><td>2×, no border; then <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click the element to frame it with padding that stops short of its neighbours</td></tr>
+    <tr><td>Wireframe overview</td><td>The visible area as a wireframe with a border; then click what should stay detailed (Keep)</td></tr>
+    <tr><td>Labelled steps</td><td>2×, border and a legend below the image; then place numbered steps</td></tr>
+  </tbody>
+</table>
+<p><em>Save current as setup…</em> stores your current frame size, scale, border, legend and filters under a name
+in your browser. Delete your own setups with × or <kbd>Del</kbd>. Setups from a team style file are listed too.</p>
+<!-- @shot ui-menu-presets | The setups menu: the built-in Doc hero shot, Inline detail, Wireframe overview and Labelled steps with number keys, a saved setup called Release notes with a delete button, and Save current as setup | The setups menu (<kbd>Q</kbd>). -->
+
+<h2 class="type-h2" id="team">Team style files</h2>
+<p>A style file is a small JSON file that a team keeps in its repository next to the recipes: the colour palette,
+default colours and sizes for new annotations, the border, the legend and shared setups. In Palikkashot, open
+<em>Colour and stroke ▸ Team style</em> to import one from a file or paste it, export your current style, apply
+the team style to the annotations of the current shot (<em>Restyle annotations</em>, undoable), or go back to the
+built-in style. An imported style is remembered.</p>
+<p>This is the style the image below was rendered with:</p>
+<!-- @snippet team-style.json -->
+<table class="flags">
+  <thead><tr><th scope="col">Key</th><th scope="col">Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>palikkashotStyle</code></td><td>Format version, always <code>1</code>.</td></tr>
+    <tr><td><code>colors</code></td><td>The colour menu's swatches (1–12 colours).</td></tr>
+    <tr><td><code>defaults.color</code>, <code>defaults.width</code></td><td>Colour and stroke width (1–20) of shapes, arrows and insets.</td></tr>
+    <tr><td><code>defaults.callout</code></td><td><code>size</code> (12–96) and <code>color</code> of numbered steps.</td></tr>
+    <tr><td><code>defaults.text</code></td><td><code>size</code> (8–96), <code>color</code> and <code>background</code> (a colour or <code>null</code>) of text labels.</td></tr>
+    <tr><td><code>defaults.highlight</code></td><td>The highlighter's <code>color</code>.</td></tr>
+    <tr><td><code>defaults.inset</code></td><td><code>zoom</code> (1.25–4), <code>shape</code> (<code>rounded</code>, <code>circle</code>) and <code>connector</code> (<code>cone</code>, <code>line</code>, <code>none</code>).</td></tr>
+    <tr><td><code>frame</code></td><td><code>style</code> (<code>none</code>, <code>shadow</code>, <code>transparent</code> or an object with <code>padding</code>, <code>radius</code>, <code>shadow</code>, <code>background</code>, <code>border</code>) and <code>scale</code> (1, 2 or 3).</td></tr>
+    <tr><td><code>legend</code></td><td>Legend below the image.</td></tr>
+    <tr><td><code>presets</code></td><td>Up to 20 shared setups: <code>name</code>, <code>frame</code> (<code>viewport</code>, <code>full</code>, <code>element</code> or <code>{ "w", "h" }</code>), <code>scale</code>, <code>frameStyle</code>, <code>legend</code>, <code>filters</code>.</td></tr>
+  </tbody>
+</table>
+<p>The file is only read as JSON and checked against this list, never run. Colours must be written as
+<code>#RRGGBB</code>, numbers must be in range, and anything else rejects the whole file with the exact place of
+the problem. Unknown keys are ignored with a warning.</p>
+<!-- @shot ui-style-dialog | The paste team style dialog with a JSON style in the text box and the message Not imported: style.defaults.color "brand-green" is not a #RRGGBB colour | A colour name instead of a #RRGGBB value is rejected, and nothing changes. -->
+
+<h2 class="type-h2" id="ci">In CI: <code>--style</code></h2>
+<p>The headless runner applies a style file to every recipe with <code>--style</code>:</p>
+<pre><code>make shots R=docs/shots ARGS="--style docs/team-style.json"
+make shots-check R=docs/shots ARGS="--style docs/team-style.json --style-override"</code></pre>
+<table class="flags">
+  <thead><tr><th scope="col">What</th><th scope="col"><code>--style</code></th><th scope="col"><code>--style --style-override</code></th></tr></thead>
+  <tbody>
+    <tr><td>Colours, stroke widths, step and text sizes, text background, inset shape and connector, border, scale, legend</td>
+      <td>Filled in where the recipe leaves them out; values in the recipe win. An explicit "no border" stays.</td>
+      <td>The style wins.</td></tr>
+    <tr><td>Inset zoom</td><td>Filled in where missing.</td><td>The recipe's zoom stays (it changes the bubble's size).</td></tr>
+    <tr><td>Positions, text, step numbers and labels, anchors, frame, filters, fake data and hidden elements</td>
+      <td colspan="2">Never changed.</td></tr>
+    <tr><td>Redaction styles</td><td colspan="2">Never changed: a style file cannot weaken a redaction.</td></tr>
+  </tbody>
+</table>
+<p>An invalid style file stops the runner with exit status 2 before any image is written. The image below comes
+from a recipe without any colours or sizes, rendered with the style above:</p>
+<!-- @shot styles-team | The demo's event sign-up form with a light blue numbered step beside the name field, a green rectangle around the email field, and a round green-outlined inset magnifying the Sign up button, with a legend below | Rendered with <code>--style team-style.json</code>: the colours, sizes, round inset and legend come from the style file. -->
+<nav class="next" aria-label="Previous and next page"><a href="guides.html">← Guides and legends</a><a href="shortcuts.html">Shortcuts →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>

@@ -11,16 +11,17 @@
     "y": 0
   },
   "frame": {
-    "x": 324,
-    "y": 141,
-    "w": 840,
-    "h": 340,
+    "x": 340,
+    "y": 157,
+    "w": 824,
+    "h": 324,
     "target": {
       "tag": "div",
       "name": "Sat 14 March 2026 · Brickton Library Brick Days 2026 Our yearly public exhibitio",
       "css": "#main > section:nth-of-type(2) > div"
     },
-    "pad": 28
+    "pad": 28,
+    "padMode": "clear"
   },
   "scale": 1,
   "frameStyle": {
@@ -54,9 +55,9 @@
       "type": "callout",
       "cx": 352,
       "cy": 169,
+      "number": 1,
       "r": 26,
       "color": "#FAC80A",
-      "number": 1,
       "label": "Each event card shows the date and place",
       "anchor": {
         "target": {
@@ -106,9 +107,9 @@
       "type": "callout",
       "cx": 611.9315754019487,
       "cy": 410,
+      "number": 2,
       "r": 26,
       "color": "#FAC80A",
-      "number": 2,
       "label": "Sign up opens the form with this event selected",
       "anchor": {
         "target": {

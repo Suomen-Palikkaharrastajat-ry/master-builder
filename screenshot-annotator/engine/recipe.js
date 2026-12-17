@@ -84,9 +84,13 @@
 
   /**
    * Resolve a recipe against a fresh scene of the (possibly changed) page.
+   * opts.style (a validated style.js style) and opts.styleMode ("complement" | "override") restyle the
+   * recipe first; see PS.style.applyToRecipe for the precedence.
+   * A frame with `padMode: "clear"` pads its element without reaching into neighbours (anchor.clearPad).
    * Returns { state, warnings }.
    */
-  function toState(scene, recipe) {
+  function toState(scene, recipe, opts = {}) {
+    if (opts.style && PS.style) recipe = PS.style.applyToRecipe(recipe, opts.style, opts.styleMode);
     const warnings = [];
     const idFor = (anchor, what) => {
       const live = PS.anchor.resolve(anchor);
@@ -119,8 +123,15 @@
     }
     if (recipe.frame && recipe.frame.target) {
       const live = PS.anchor.resolve(recipe.frame.target);
-      if (live) state.frame = { ...PS.padRect(PS.anchor.docRect(live), recipe.frame.pad || 0), target: recipe.frame.target, pad: recipe.frame.pad || 0 };
-      else warnings.push("frame: anchor not found, using stored rectangle");
+      const pad = recipe.frame.pad || 0;
+      if (live && recipe.frame.padMode === "clear") {
+        // Elements the recipe hides are not neighbours.
+        const skip = (recipe.ops || []).filter((o) => o.op === "hide" && o.target).map((o) => PS.anchor.resolve(o.target));
+        const sides = PS.anchor.clearPad(live, pad, { skip });
+        state.frame = { ...PS.anchor.padSides(PS.anchor.docRect(live), sides), target: recipe.frame.target, pad, padMode: "clear" };
+      } else if (live) {
+        state.frame = { ...PS.padRect(PS.anchor.docRect(live), pad), target: recipe.frame.target, pad };
+      } else warnings.push("frame: anchor not found, using stored rectangle");
     }
     if (!state.frame && recipe.frame) state.frame = { x: recipe.frame.x, y: recipe.frame.y, w: recipe.frame.w, h: recipe.frame.h };
     return { state, warnings };
@@ -128,7 +139,7 @@
 
   /**
    * Regenerate a screenshot from a recipe in the current page (used by the headless runner).
-   * opts: { fetcher, format: 'png'|'svg' } → { dataUrl | svg, warnings, width, height }
+   * opts: { fetcher, format: 'png'|'svg', style?, styleMode? } → { dataUrl | svg, warnings, width, height }
    */
   async function run(recipe, opts = {}) {
     if (!recipe || recipe.palikkashot !== FORMAT) throw new Error("Not a Palikkashot recipe");
@@ -137,7 +148,7 @@
     const scene = PS.snapshot.snapshot();
     const unmount = PS.snapshot.mountOffscreen(scene);
     unmount();
-    const { state, warnings } = toState(scene, recipe);
+    const { state, warnings } = toState(scene, recipe, { style: opts.style, styleMode: opts.styleMode });
     const root = derive(scene, state);
     const assets = await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), opts.fetcher);
     await PS.snapshot.collectFontCss(scene, opts.fetcher);

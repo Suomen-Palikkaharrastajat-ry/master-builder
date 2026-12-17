@@ -49,6 +49,26 @@
   .ps-menu { position: fixed; z-index: 20; min-width: 220px; max-width: 320px; padding: 6px; background: #0B1F2D;
     border: 1px solid rgba(255,255,255,.14); border-radius: 10px; box-shadow: 0 12px 32px rgba(5,19,29,.5); }
   .ps-menu[hidden] { display: none; }
+  .ps-menu { max-height: calc(100vh - 24px); overflow: auto; }
+  .ps-menu .ps-kbd { flex: 0 0 auto; min-width: 16px; padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.12);
+    color: #FAC80A; font: 600 11px/16px ui-monospace, monospace; text-align: center; }
+  .ps-setup-row { display: flex; align-items: flex-start; gap: 4px; }
+  .ps-setup-row .ps-item { flex: 1; min-width: 0; }
+  .ps-chip.ps-setup-del { flex: 0 0 auto; margin: 6px 4px 0 0; padding: 2px 9px; }
+  .ps-field { all: unset; box-sizing: border-box; flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2); color: #F9FAFB; font: inherit; }
+  .ps-field:focus-visible { outline: 2px solid #FAC80A; outline-offset: 1px; }
+  .ps-dialog { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,19,29,.55); z-index: 42; }
+  .ps-dialog[hidden] { display: none; }
+  .ps-dialog-card { width: min(560px, calc(100vw - 32px)); padding: 18px 20px; background: #0B1F2D; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.14); box-shadow: 0 12px 32px rgba(5,19,29,.5); }
+  .ps-dialog-card h3 { margin: 0 0 6px; font-size: 16px; }
+  .ps-dialog-hint { margin: 0 0 10px; color: #9CA3AF; font-size: 12px; }
+  .ps-field.ps-dialog-text { display: block; width: 100%; height: 220px; white-space: pre; overflow: auto;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
+  .ps-dialog-msg { margin: 8px 0 0; color: #FCA5A5; font-size: 12px; }
+  .ps-dialog-msg ul { margin: 4px 0 0; padding-left: 18px; }
+  .ps-dialog-actions { display: flex; gap: 8px; margin-top: 12px; }
   .ps-menu h4 { margin: 6px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9CA3AF; }
   .ps-item { all: unset; box-sizing: border-box; display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 7px 8px;
     border-radius: 6px; cursor: pointer; color: #F9FAFB; }

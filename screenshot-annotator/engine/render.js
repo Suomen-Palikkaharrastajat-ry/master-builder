@@ -4,11 +4,19 @@
  * scale, so output resolution never depends on the display's devicePixelRatio and a full page
  * renders in one pass (no scroll-and-stitch). Redactions are burned into the pixels before the
  * vector annotations are drawn on top.
+ *
+ * Zoom-in insets re-render their source rect from the same serialized clone at scale × zoom (vector,
+ * so text stays crisp) and burn every redaction that touches the source into those pixels too, so a
+ * magnifier can never show what a redaction hides. Layers: page → redactions → inset connectors →
+ * inset pixels → all other annotations.
  */
 "use strict";
 
 (function (PS) {
   const SVG_NS = "http://www.w3.org/2000/svg";
+  const MAX_INSETS = 8;
+  const MAX_INSET_SCALE = 6;     // output px per CSS px inside a bubble
+  const MAX_INSET_SIDE = 4096;   // device px per bubble side
 
   function loadImage(src) {
     return new Promise((resolve, reject) => {
@@ -24,11 +32,21 @@
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
   }
 
+  /** Detached copy of a displayed root, assets inlined and stage-only attributes stripped, serialized. */
+  function prepareXml(source, assets) {
+    const copy = source.cloneNode(true);
+    if (assets) PS.snapshot.rewriteAssets(copy, assets);
+    copy.removeAttribute("contenteditable");
+    for (const el of copy.querySelectorAll("[contenteditable]")) el.removeAttribute("contenteditable");
+    return new XMLSerializer().serializeToString(copy);
+  }
+
   /**
    * Serialize a scene root (already asset-inlined) into a standalone SVG string cropped to region.
+   * `rootEl` may also be the already serialized XML string.
    */
   function sceneSvg(rootEl, scene, region, scale, fontCss) {
-    const xml = new XMLSerializer().serializeToString(rootEl);
+    const xml = typeof rootEl === "string" ? rootEl : new XMLSerializer().serializeToString(rootEl);
     const w = region.w, h = region.h;
     return `<svg xmlns="${SVG_NS}" width="${Math.round(w * scale)}" height="${Math.round(h * scale)}" ` +
       `viewBox="${region.x} ${region.y} ${w} ${h}">` +
@@ -36,8 +54,8 @@
       `<foreignObject x="0" y="0" width="${scene.width}" height="${scene.height}">${xml}</foreignObject></svg>`;
   }
 
-  function annotationsSvg(annotations, region, scale, bounds) {
-    const inner = PS.annotations.toSvgMarkup(annotations, { mode: "export", bounds });
+  function annotationsSvg(annotations, region, scale, bounds, layer) {
+    const inner = PS.annotations.toSvgMarkup(annotations, { mode: "export", bounds, layer });
     return `<svg xmlns="${SVG_NS}" width="${Math.round(region.w * scale)}" height="${Math.round(region.h * scale)}" ` +
       `viewBox="${region.x} ${region.y} ${region.w} ${region.h}">${inner}</svg>`;
   }
@@ -85,6 +103,64 @@
   }
 
   /**
+   * Render one region of a serialized scene at `scale`, with `redactions` burned in. Used for the page
+   * and for every inset (the stage preview too), so redactions apply wherever pixels come from.
+   * opts: { xml, region, scale, redactions, fontCss, background } → canvas
+   */
+  async function renderRegion(scene, opts) {
+    const region = opts.region, scale = opts.scale;
+    const pw = Math.max(1, Math.round(region.w * scale)), ph = Math.max(1, Math.round(region.h * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = pw;
+    canvas.height = ph;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = opts.background || scene.background || "#ffffff";
+    ctx.fillRect(0, 0, pw, ph);
+    const img = await loadImage(svgDataUrl(sceneSvg(opts.xml, scene, region, scale, opts.fontCss ?? scene.fontCss)));
+    ctx.drawImage(img, 0, 0, pw, ph);
+    const sx = pw / region.w, sy = ph / region.h;
+    const toPx = (r) => ({ x: (r.x - region.x) * sx, y: (r.y - region.y) * sy, w: r.w * sx, h: r.h * sy });
+    const touching = (opts.redactions || []).filter((a) => PS.rectsIntersect(a, region));
+    burnRedactions(ctx, touching, toPx, scale);
+    return canvas;
+  }
+
+  /** Output px per CSS px for an inset's pixels: scale × zoom, capped (MAX_INSET_SCALE, MAX_INSET_SIDE). */
+  function insetScale(a, scale) {
+    return Math.max(0.01, Math.min(scale * a.zoom, MAX_INSET_SCALE, MAX_INSET_SIDE / Math.max(1, a.sw), MAX_INSET_SIDE / Math.max(1, a.sh)));
+  }
+
+  /** Render the pixels of each inset (at most MAX_INSETS): Map id → canvas. */
+  async function renderInsets(scene, xml, annotations, scale, fontCss) {
+    const insets = annotations.filter((a) => a.type === "inset").slice(0, MAX_INSETS);
+    const redactions = annotations.filter((a) => a.type === "redact");
+    const out = new Map();
+    for (const a of insets) {
+      const region = PS.annotations.sourceRect(a);
+      out.set(a.id, await renderRegion(scene, { xml, region, scale: insetScale(a, scale), redactions, fontCss }));
+    }
+    return out;
+  }
+
+  /** Draw inset pixels onto ctx, clipped to each bubble's shape. `toPx` maps scene rects to canvas px. */
+  function drawInsets(ctx, annotations, insetCanvases, toPx, scale) {
+    for (const a of annotations) {
+      const c = a.type === "inset" && insetCanvases.get(a.id);
+      if (!c) continue;
+      const b = toPx(PS.annotations.bubbleRect(a));
+      ctx.save();
+      ctx.beginPath();
+      if (a.shape === "circle") ctx.arc(b.x + b.w / 2, b.y + b.h / 2, Math.min(b.w, b.h) / 2, 0, Math.PI * 2);
+      else ctx.roundRect(b.x, b.y, b.w, b.h, PS.annotations.bubbleRadius(PS.annotations.bubbleRect(a)) * scale);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(c, b.x, b.y, b.w, b.h);
+      ctx.restore();
+    }
+  }
+
+  /**
    * Render a region of a scene.
    * opts:
    *   region      {x, y, w, h} in scene coordinates (default: the snapshot viewport)
@@ -95,45 +171,41 @@
    *   assets      Map url → dataUrl (from snapshot.inlineAssets)
    *   frame       { padding, radius, shadow, background } decorative frame around the shot
    *   legend      true → labelled callouts listed in a band below the shot (inside the frame)
-   * Returns { canvas, region, scale }.
+   * Returns { canvas, region, scale, insets } (insets: Map id → canvas of each inset's pixels).
    */
   async function render(scene, opts = {}) {
     const region = normalizeRegion(opts.region || scene.viewport, scene);
     const scale = opts.scale || 1;
     const annotations = opts.annotations || [];
     const source = opts.root || scene.el;
+    const fontCss = opts.fontCss ?? scene.fontCss;
 
-    // Detached copy with assets inlined; strip stage-only attributes.
-    const copy = source.cloneNode(true);
-    if (opts.assets) PS.snapshot.rewriteAssets(copy, opts.assets);
-    copy.removeAttribute("contenteditable");
-    for (const el of copy.querySelectorAll("[contenteditable]")) el.removeAttribute("contenteditable");
-
-    const pw = Math.round(region.w * scale), ph = Math.round(region.h * scale);
-    const canvas = document.createElement("canvas");
-    canvas.width = pw;
-    canvas.height = ph;
+    // Serialized once: the page and every inset render from the same markup.
+    const xml = prepareXml(source, opts.assets);
+    const redactions = annotations.filter((a) => a.type === "redact");
+    const canvas = await renderRegion(scene, { xml, region, scale, redactions, fontCss });
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = scene.background || "#ffffff";
-    ctx.fillRect(0, 0, pw, ph);
-
-    const img = await loadImage(svgDataUrl(sceneSvg(copy, scene, region, scale, opts.fontCss ?? scene.fontCss)));
-    ctx.drawImage(img, 0, 0, pw, ph);
-
+    const pw = canvas.width, ph = canvas.height;
     const toPx = (r) => ({ x: (r.x - region.x) * scale, y: (r.y - region.y) * scale, w: r.w * scale, h: r.h * scale });
-    burnRedactions(ctx, annotations.filter((a) => a.type === "redact"), toPx, scale);
 
+    const insets = await renderInsets(scene, xml, annotations, scale, fontCss);
     if (!opts.vector) {
-      const visible = annotations.filter((a) => a.type !== "redact");
+      // Insets beyond MAX_INSETS are left out entirely (renderSvg does the same).
+      const visible = annotations.filter((a) => a.type !== "redact" && (a.type !== "inset" || insets.has(a.id)));
+      if (insets.size) {
+        const under = await loadImage(svgDataUrl(annotationsSvg(visible, region, scale, region, "under")));
+        ctx.drawImage(under, 0, 0, pw, ph);
+        drawInsets(ctx, visible, insets, toPx, scale);
+      }
       if (visible.length) {
-        const aimg = await loadImage(svgDataUrl(annotationsSvg(visible, region, scale, region)));
+        const aimg = await loadImage(svgDataUrl(annotationsSvg(visible, region, scale, region, "over")));
         ctx.drawImage(aimg, 0, 0, pw, ph);
       }
     }
 
     const withLegend = opts.legend ? appendLegend(canvas, annotations, region, scale) : canvas;
     const out = opts.frame ? applyFrame(withLegend, opts.frame, scale) : withLegend;
-    return { canvas: out, region, scale };
+    return { canvas: out, region, scale, insets };
   }
 
   function legendLayout(annotations, region) {
@@ -209,19 +281,24 @@
    * vectors on top — crisp at any zoom, and no hidden text left in the file.
    */
   async function renderSvg(scene, opts = {}) {
-    const scale = opts.scale || 1;
-    const { canvas, region } = await render(scene, { ...opts, vector: true, frame: null, legend: false });
+    const { canvas, region, insets } = await render(scene, { ...opts, vector: true, frame: null, legend: false });
     const png = canvas.toDataURL("image/png");
     const visible = (opts.annotations || []).filter((a) => a.type !== "redact");
-    const inner = PS.annotations.toSvgMarkup(visible, { mode: "export", bounds: region });
+    // Insets: their pixels (redactions burned in) as embedded PNGs at scale × zoom resolution.
+    const insetImages = {};
+    for (const [id, c] of insets) insetImages[id] = c.toDataURL("image/png");
+    const inner = PS.annotations.toSvgMarkup(visible.filter((a) => a.type !== "inset" || insetImages[a.id]),
+      { mode: "export", bounds: region, insetImages });
     const lay = opts.legend ? legendLayout(opts.annotations || [], region) : { height: 0 };
     const h = region.h + lay.height;
-    void scale;
     return `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<svg xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink" width="${region.w}" height="${h}" viewBox="${region.x} ${region.y} ${region.w} ${h}">` +
       `<image x="${region.x}" y="${region.y}" width="${region.w}" height="${region.h}" href="${png}"/>` +
       `${inner}${lay.height ? PS.legend.svgMarkup(lay, region.x, region.y + region.h) : ""}</svg>`;
   }
 
-  PS.render = { render, renderSvg, canvasToBlob, burnRedactions, sceneSvg, applyFrame, normalizeRegion };
+  PS.render = {
+    render, renderSvg, renderRegion, renderInsets, insetScale, prepareXml, canvasToBlob, burnRedactions, sceneSvg,
+    applyFrame, normalizeRegion, MAX_INSETS,
+  };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

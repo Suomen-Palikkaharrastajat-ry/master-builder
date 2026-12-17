@@ -23,7 +23,8 @@
       "name": "Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@example.or",
       "css": "#profile"
     },
-    "pad": 12
+    "pad": 12,
+    "padMode": "clear"
   },
   "scale": 1,
   "frameStyle": {
@@ -129,9 +130,9 @@
       "type": "callout",
       "cx": 813.4003254019487,
       "cy": 268,
+      "number": 1,
       "r": 26,
       "color": "#FAC80A",
-      "number": 1,
       "label": "Solid",
       "anchor": {
         "target": {
@@ -154,9 +155,9 @@
       "type": "callout",
       "cx": 813.4003254019487,
       "cy": 296,
+      "number": 2,
       "r": 26,
       "color": "#FAC80A",
-      "number": 2,
       "label": "Pixelate",
       "anchor": {
         "target": {
@@ -179,9 +180,9 @@
       "type": "callout",
       "cx": 813.4003254019487,
       "cy": 324,
+      "number": 3,
       "r": 26,
       "color": "#FAC80A",
-      "number": 3,
       "label": "Blur",
       "anchor": {
         "target": {

@@ -37,6 +37,9 @@ page and on every re-capture. <strong>Anonymize</strong> (<kbd>P</kbd>) swaps a 
 <p><strong>Redact</strong> (<kbd>X</kbd>) covers an area or (with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click) an element.
 <kbd>[</kbd> cycles the style. The effect is burned into the exported pixels after the detail has been destroyed,
 so it cannot be reversed, and SVG exports contain the page only as pixels.</p>
+<p>Redactions also hold inside <a href="annotate.html#inset">zoom-in insets</a>: a magnifier re-renders its source
+area and burns every redaction that touches it into those pixels, so it can never show what a redaction hides.</p>
+<!-- @shot privacy-inset-redact | The profile card with the email address pixelated and an inset magnifying the email twice as large, still pixelated inside the bubble | An inset over a pixelated email: the bubble shows the redaction, not the address. -->
 <!-- @shot privacy-redact | The profile with the email covered by a solid black box, the phone number pixelated and the identity code blurred, each marked with a numbered step and named in the legend | The three redaction styles: solid, pixelate and blur. -->
 
 <h2 class="type-h2" id="local">Nothing leaves your browser</h2>

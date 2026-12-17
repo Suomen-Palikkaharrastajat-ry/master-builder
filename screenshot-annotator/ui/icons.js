@@ -29,6 +29,8 @@
     close: '<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>',
     chevron: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
     guide: '<path d="M6 3.5h8M6 8h8M6 12.5h8"/><circle cx="2.8" cy="3.5" r=".9"/><circle cx="2.8" cy="8" r=".9"/><circle cx="2.8" cy="12.5" r=".9"/>',
+    inset: '<rect x="1.5" y="9" width="5" height="5" rx=".6"/><circle cx="10.5" cy="5.5" r="4"/><path d="M6.5 9L7.7 8.3M5 9l2.4-2.6"/>',
+    presets: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.3" fill="currentColor"/><circle cx="10.5" cy="8" r="1.3" fill="currentColor"/><circle cx="7" cy="12" r="1.3" fill="currentColor"/>',
     record: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5" fill="currentColor"/>',
   };
 

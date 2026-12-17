@@ -12,7 +12,13 @@ copy with all styles inlined appears over the real page. All further work happen
 so the live page is never modified.
 
 - **Annotate**: rectangle, ellipse, arrow, text label, numbered LEGO-brick steps, highlighter,
-  spotlight. Ctrl/⌘+click wraps an element, points an arrow at it, or frames it.
+  spotlight. Ctrl/⌘+click wraps an element, points an arrow at it, or frames it (the frame's padding stops
+  short of neighbouring elements, so no sliver of the heading above ends up in the shot).
+- **Zoom-in insets (M)**: magnify a small area (1.25×–4×) in a rounded or round bubble with a cone or line
+  back to the source. The bubble is rendered again at the higher scale, not stretched, so text stays sharp in
+  PNG and SVG (where it is an embedded image at full resolution). Redactions, Simplify filters and fake data
+  apply inside the bubble too: a magnifier never shows what a redaction hides. The source is anchored to its
+  element like other annotations, and the bubble keeps its offset. At most 8 per shot.
 - **Simplify**: turn detail into abstraction, so a screenshot does not go stale with every
   copy or data change. The filters are *Wireframe* (preset), *Skeleton text* (each line becomes a
   bar and the layout is kept), *Lorem text*, *Placeholder media*, *Mute*, *Focus* and *Flat*.
@@ -34,6 +40,16 @@ so the live page is never modified.
   - Fixed scale (1×/2×/3×) regardless of display DPR, fixed frame sizes (1280×800, …), and an
     optional padded, rounded, shadowed border.
   - Full-page shots render in one pass: no scroll stitching and no duplicated sticky headers.
+- **Setups (Q)**: one-click frame, scale, border, legend and filters: *Doc hero shot* (1280×800, 2×,
+  shadow border), *Inline detail* (frame an element, 2×, no border), *Wireframe overview* (wireframe, then
+  Keep), *Labelled steps* (legend, 2×, then numbered steps). *Save current as setup…* stores your own (in the
+  extension's storage); × or Del deletes one. ↑/↓ move through menus, 1–9 applies a setup.
+- **Team styles**: a JSON style file (palette, default colours and sizes, text label background, inset look,
+  border, legend, shared setups) that a team keeps in its repo. *Colour & stroke ▸ Team style* imports it
+  (file or paste), exports the current style, or restyles the current shot. The file is only parsed and
+  validated, never run: colours must be `#RRGGBB`, numbers in range, otherwise the whole file is rejected
+  with the JSON path of the problem; unknown keys are ignored with a warning. Schema:
+  [`site/shots-styled/team-style.json`](site/shots-styled/team-style.json) and the docs page *Setups and team styles*.
 - **Recipes**: *Save ▸ Save recipe* stores the URL, viewport, filters, privacy operations and
   annotations, **anchored to elements** (test id, id, role and accessible name, then a CSS path),
   not to pixels. Replaying a recipe after a UI change puts the callout back on the right button,
@@ -74,6 +90,17 @@ make shots R=docs/shots ARGS="--base-url http://localhost:1234 --format svg --st
 `runner/palikkashot_run.py` loads each recipe's URL in headless Chromium, injects the same engine
 the extension uses, and writes the image. `--strict` fails when an anchored element is missing.
 That is useful in CI to notice that a doc screenshot needs attention.
+
+`--style team-style.json` applies a team style file to every recipe. Precedence:
+
+| | `--style` | `--style --style-override` |
+|---|---|---|
+| Colours, stroke width, step and text size, text background, inset shape and connector, border (`frameStyle`), scale, legend | filled in where the recipe leaves them out (recipe values win; an explicit `"frameStyle": null` is a value) | the style wins |
+| Inset zoom | filled in where missing | the recipe's zoom stays |
+| Positions, text, numbers, labels, anchors, frame, filters, privacy operations | never changed | never changed |
+| Redaction styles | never changed | never changed |
+
+An invalid style file exits 2 before any image is written; warnings (unknown keys) are printed once.
 
 The runner finishes CSS animations and transitions instantly (end states, such as fade-ins, still apply) and hides text carets on the page (and emulates
 reduced motion) before page scripts run, so a shot never catches an element mid-animation.
@@ -177,7 +204,7 @@ served on port 1234:
 
 | Path | Purpose |
 |---|---|
-| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `annotations`, `render` (foreignObject → canvas, redaction burn-in, SVG), `anchor`, `legend` (callout labels), `guide` (instruction text, step frames, guide Markdown), `recipe` |
+| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `recipe` |
 | `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), its CSS (`styles.js`), the guide recorder (`recorder.js`) and panel (`guide-panel.js`), icons, content entry (`main.js`) |
 | `background.js` `CONTENT_FILES` | The one list of content scripts in load order. The tests and the runner read it |
 | `platform.js` | The only content-side file that touches `chrome.*`/`browser.*`; falls back to web APIs in tests |
@@ -186,6 +213,7 @@ served on port 1234:
 | `tests/` | `unittest` + Playwright suites and fixtures |
 | `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app and the docs. Built into `_site/` |
 | `site/shots/` | Committed recipes for the docs' result images, written by `site/tools/author_recipes.py` |
+| `site/shots-styled/` | Recipes without colours or sizes plus `team-style.json`: rendered with `--style` for the team style docs |
 | `site/tools/` | `shots.py` generates every docs screenshot from the built demo (never committed) |
 
 ## Development
@@ -233,3 +261,7 @@ Known limits:
   iframes appear as placeholders in guide steps, because there is no viewport photo.
 - Firefox is covered by `web-ext lint` and manual testing only, because Playwright's Firefox
   cannot load extensions.
+- Older versions of the extension or runner skip `inset` annotations and ignore a frame's
+  `padMode: "clear"` (they pad symmetrically).
+- Each inset renders the page once more (at its own scale); a shot holds at most 8, an inset at most 6 output
+  pixels per CSS pixel and 4096 pixels per side. The stage preview of an inset follows a moment after an edit.

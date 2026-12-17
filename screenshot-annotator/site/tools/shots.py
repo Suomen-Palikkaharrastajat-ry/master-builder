@@ -7,11 +7,14 @@
    same CLI users run) with --strict and --freeze-time against the locally served demo.
 2. Drift check: the `annotate-events` recipe is compared against the demo's ?variant=changed (cards
    reordered, a button renamed) with --compare. The diff, the new image and summary.md go to the docs.
-3. UI images: Playwright drives Palikkashot on the demo (dock, menus, personal-data scan, shortcuts,
-   guide recording and the guide panel). The annotated dock image is itself a Palikkashot recipe:
+3. UI images: Playwright drives Palikkashot on the demo (dock, menus, personal-data scan, shortcuts, setups,
+   the team style dialog, an inset being edited, guide recording and the guide panel). The annotated dock image is itself a Palikkashot recipe:
    numbered callouts and a legend over a screenshot of the dock.
 
-Output: <out>/*.png and <out>/*.md, which `site/build.py --shots <out>` puts into the docs pages.
+4. Team style: the recipes in site/shots-styled/ leave colours and sizes out and are rendered with
+   `--style site/shots-styled/team-style.json`; the style file itself is copied out as a docs snippet.
+
+Output: <out>/*.png, <out>/*.md and team-style.json, which `site/build.py --shots <out>` puts into the docs pages.
 """
 from __future__ import annotations
 
@@ -28,6 +31,8 @@ from playwright.sync_api import sync_playwright
 import common
 
 RECIPES = common.SITE_SRC / "shots"
+STYLED = common.SITE_SRC / "shots-styled"
+TEAM_STYLE = STYLED / "team-style.json"
 RUNNER = common.ROOT / "runner" / "palikkashot_run.py"
 MARKER = ".palikkashot-shots"
 WORK = "_shots-work"   # temporary folder inside the served site (dogfooding page for the dock)
@@ -78,6 +83,12 @@ def render_recipes(base: str, out: Path) -> None:
                 "--freeze-time", common.FROZEN_TIME])
 
 
+def render_styled(base: str, out: Path) -> None:
+    run_runner([str(STYLED), "--style", str(TEAM_STYLE), "--base-url", base, "--out-dir", str(out), "--strict",
+                "--freeze-time", common.FROZEN_TIME])
+    shutil.copy2(TEAM_STYLE, out / "team-style.json")
+
+
 def drift(base: str, out: Path, tmp: Path) -> None:
     recipe = json.loads((RECIPES / f"{DRIFT_RECIPE}.recipe.json").read_text(encoding="utf-8"))
     page, _, route = recipe["url"].partition("#")
@@ -115,6 +126,30 @@ def union(*boxes: dict, pad: int = 0) -> dict:
     return {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1}
 
 
+# The clip box of a cloned element in the open stage, padded without reaching into its neighbours (the same
+# anchor.clearPad that recipe frames use). Measured on the clone, which is what the screenshot shows.
+CLONE_CLIP = """([sel, pad]) => {
+  const s = Palikkashot.ui.current;
+  const live = document.querySelector(sel);
+  const el = s.displayRoot.querySelector(`[data-ps-id="${s.scene.idForLive(live)}"]`);
+  const r = el.getBoundingClientRect();
+  const p = Palikkashot.anchor.clearPad(el, pad, { root: s.displayRoot });
+  return { x: r.left - p.left, y: r.top - p.top, width: r.width + p.left + p.right, height: r.height + p.top + p.bottom };
+}"""
+
+BAD_STYLE = """{
+  "palikkashotStyle": 1,
+  "name": "Brickton club docs",
+  "colors": ["#237841", "#9FC3E9", "#FAC80A"],
+  "defaults": { "color": "brand-green", "width": 3 },
+  "frame": { "style": "shadow" }
+}"""
+
+
+def clone_clip(page, selector: str, pad: int) -> dict:
+    return page.evaluate(CLONE_CLIP, [selector, pad])
+
+
 def open_stage(page, base: str, route: str = "members") -> None:
     common.goto(page, f"{base}/demo/index.html#/{route}")
     # The dock floats over the top of the page; without the yellow demo banner it sits on the dark app bar.
@@ -142,13 +177,49 @@ def ui_shots(browser, base: str, out: Path) -> None:
     page.click(f"{HOST} [data-action=scan]")
     page.wait_for_function("() => Palikkashot.ui.current.hits.length > 0")
     page.mouse.move(1270, 500)
-    page.screenshot(path=out / "ui-pii.png", clip=union(box(page, "#profile"), pad=12))
+    page.screenshot(path=out / "ui-pii.png", clip=clone_clip(page, "#profile", 12))
     page.keyboard.press("Escape")
 
     page.keyboard.press("?")
     page.wait_for_selector(f"{HOST} .ps-help:not([hidden])")
     page.screenshot(path=out / "ui-help.png", clip=union(box(page, f"{HOST} .ps-help-card"), pad=16))
     page.keyboard.press("Escape")
+
+    # Setups menu (Q), with one saved setup of our own.
+    page.evaluate("""() => { const s = Palikkashot.ui.current; s.state.scale = 2; s.saveSetup('Release notes'); s.state.scale = 1; }""")
+    page.keyboard.press("q")
+    page.wait_for_selector(f"{HOST} .ps-menu:not([hidden])")
+    page.mouse.move(1270, 500)
+    page.screenshot(path=out / "ui-menu-presets.png",
+                    clip=union(box(page, f"{HOST} [data-menu=presets]"), box(page, f"{HOST} .ps-menu"), pad=16))
+    page.keyboard.press("Escape")
+
+    # Team style: the paste dialog rejecting a colour name.
+    page.click(f"{HOST} [data-menu=style]")
+    page.click(f"{HOST} [data-team=paste]")
+    page.fill(f"{HOST} .ps-dialog textarea", BAD_STYLE)
+    page.click(f"{HOST} [data-dialog=import]")
+    page.wait_for_selector(f"{HOST} .ps-dialog-msg li")
+    page.mouse.move(1270, 790)
+    page.screenshot(path=out / "ui-style-dialog.png", clip=union(box(page, f"{HOST} .ps-dialog-card"), pad=16))
+    page.keyboard.press("Escape")
+    page.wait_for_selector(f"{HOST} .ps-dialog", state="hidden")
+
+    # An inset being edited: a town name magnified, selected with its handles.
+    page.keyboard.press("m")
+    cell = box(page, "[data-testid=member-list] tbody tr:nth-child(2) td:nth-child(2)")
+    page.keyboard.down("Alt")
+    page.mouse.move(cell["x"] - 2, cell["y"] - 2)
+    page.mouse.down()
+    page.mouse.move(cell["x"] + cell["width"] + 2, cell["y"] + cell["height"] + 2, steps=4)
+    page.mouse.up()
+    page.keyboard.up("Alt")
+    page.wait_for_function("() => !!document.getElementById('palikkashot-host').shadowRoot.querySelector('.ps-ann image[data-inset]')")
+    page.mouse.move(1270, 500)
+    page.wait_for_timeout(100)
+    page.screenshot(path=out / "ui-inset-stage.png", clip=clone_clip(page, "[data-testid=member-list]", 12))
+    page.keyboard.press("Control+z")  # (Escape now would close the stage: nothing is selected any more)
+    page.keyboard.press("s")
 
     # Record a guide through the event sign-up, the way a user would.
     page.click(f"{HOST} [data-action=record]")
@@ -265,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
             dock_path = dock_recipe(base, work, groups, dock)
             run_runner([str(dock_path), "--base-url", base, "--out-dir", str(out), "--strict"])
             render_recipes(base, out)
+            render_styled(base, out)
             drift(base, out, Path(tmp))
     except ShotError as err:
         print(f"shots failed: {err}", file=sys.stderr)

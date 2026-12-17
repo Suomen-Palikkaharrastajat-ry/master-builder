@@ -9,6 +9,11 @@ positions alone). CI only renders them (site/tools/shots.py with the runner's --
 is needed again only when the demo changes so much that an anchor no longer resolves, or to add a shot.
 Annotation positions are derived from the anchored element's box here, then stored as the recipe's
 coordinates plus anchor, like a hand-drawn annotation.
+
+Frames use `padMode: "clear"`: the padding stops short of neighbouring elements (anchor.clearPad), so a
+shot never shows a sliver of the heading above it, also when the recipe is replayed on a changed page.
+Specs marked `styled` leave colours and sizes out and go to site/shots-styled/: CI renders them with
+`--style site/shots-styled/team-style.json`, which fills those in (the docs' team style example).
 """
 from __future__ import annotations
 
@@ -22,6 +27,7 @@ from playwright.sync_api import sync_playwright
 import common
 
 OUT = common.SITE_SRC / "shots"
+OUT_STYLED = common.SITE_SRC / "shots-styled"
 LAUNCHER = "[data-testid=demo-launcher]"
 FRAME = "shadow"
 
@@ -70,6 +76,30 @@ SPECS: dict[str, dict] = {
             {"type": "callout", "sel": "#hetu", "at": "right", "number": 3, "label": "Blur"},
         ],
     },
+    "annotate-inset": {
+        "route": "members", "frame": ["[data-testid=member-list]", 12],
+        "annotations": [
+            {"type": "inset", "sel": "[data-testid=member-list] .pill", "pad": 4, "zoom": 3, "shape": "circle", "connector": "line"},
+            {"type": "inset", "sel": "[data-testid=member-list] tbody tr:nth-child(3) img", "pad": 4, "zoom": 3,
+             "shape": "rounded", "connector": "cone"},
+        ],
+    },
+    "privacy-inset-redact": {
+        "route": "members", "frame": ["#profile", 12],
+        "annotations": [
+            {"type": "redact", "sel": "#contact-email", "style": "pixelate", "pad": 2},
+            {"type": "inset", "sel": "#contact-email", "pad": 6, "zoom": 2, "shape": "rounded", "connector": "cone"},
+        ],
+    },
+    "styles-team": {
+        "route": "signup", "frame": ["#signup-form", 56], "styled": True,
+        "annotations": [
+            {"type": "callout", "sel": "#su-name", "at": "right", "number": 1, "label": "Your full name"},
+            {"type": "rect", "sel": "#su-email", "pad": 6},
+            # No shape or colour here: the team style makes it a circle with a line connector.
+            {"type": "inset", "sel": "#su-submit", "pad": 6, "zoom": 2, "square": True},
+        ],
+    },
     "guides-legend": {
         "route": "signup", "frame": ["#signup-form", 56], "legend": True,
         "annotations": [
@@ -87,6 +117,16 @@ BUILD = """([spec, meta]) => {
   const pad = (r, p) => PS.padRect(r, p);
   const rectOf = (sel) => PS.anchor.docRect(el(sel));
   const R = 26, GAP = 12;
+  const [fsel, fpad] = spec.frame;
+  const skip = (spec.ops || []).filter((o) => o.op === 'hide' && o.sel).map((o) => el(o.sel));
+  const padded = PS.anchor.padSides(rectOf(fsel), PS.anchor.clearPad(el(fsel), fpad, { skip }));
+  // What render.js will actually draw: the frame clamped to the page (insets are placed inside it).
+  const de = document.documentElement;
+  const frameRect = { ...padded, w: Math.min(padded.w, de.scrollWidth - padded.x), h: Math.min(padded.h, de.scrollHeight - padded.y) };
+  const styled = !!spec.styled;
+  // Styled specs leave appearance to the team style file (the runner's --style fills it in).
+  const look = (o, fields) => { if (!styled) Object.assign(o, fields); return o; };
+  const placed = [];
   const annotations = (spec.annotations || []).map((a, i) => {
     const target = el(a.sel), r = rectOf(a.sel);
     const id = `ann-${i + 1}`;
@@ -94,7 +134,7 @@ BUILD = """([spec, meta]) => {
     if (['rect', 'ellipse', 'highlight', 'spotlight', 'redact'].includes(a.type)) {
       const p = pad(r, a.pad ?? 0);
       out = { id, type: a.type, ...p };
-      if (a.type === 'rect' || a.type === 'ellipse') Object.assign(out, { color: '#F2705E', width: 3 });
+      if (a.type === 'rect' || a.type === 'ellipse') look(out, { color: '#F2705E', width: 3 });
       if (a.type === 'highlight') out.color = '#FAC80A';
       if (a.type === 'redact') out.style = a.style || 'solid';
       return PS.anchor.attach(out, target, 'wrap');
@@ -104,9 +144,23 @@ BUILD = """([spec, meta]) => {
       const at = a.at || 'right';
       const cx = at === 'right' ? r.x + r.w + GAP + w / 2 : r.x;
       const cy = at === 'right' ? r.y + r.h / 2 : r.y;
-      out = { id, type: 'callout', cx, cy, r: R, color: '#FAC80A', number: a.number };
+      out = look({ id, type: 'callout', cx, cy, number: a.number }, { r: R, color: '#FAC80A' });
       if (a.label) out.label = a.label;
       return PS.anchor.attach(out, target, 'pin');
+    }
+    if (a.type === 'inset') {
+      const src = pad(r, a.pad ?? 4);
+      const circle = a.shape === 'circle' || a.square;
+      if (circle) { const s = Math.max(src.w, src.h); src.x -= (s - src.w) / 2; src.y -= (s - src.h) / 2; src.w = src.h = s; }
+      const zoom = a.zoom || 2;
+      const pos = PS.annotations.placeBubble(src, zoom, frameRect, placed);
+      if (!pos.fits) throw new Error('no room for the inset bubble of ' + a.sel);
+      placed.push({ x: pos.x, y: pos.y, w: src.w * zoom, h: src.h * zoom });
+      out = { id, type: 'inset', sx: src.x, sy: src.y, sw: src.w, sh: src.h, x: pos.x, y: pos.y, zoom };
+      if (a.shape) out.shape = a.shape;
+      if (a.connector) out.connector = a.connector;
+      if (!styled) Object.assign(out, { shape: a.shape || 'rounded', connector: a.connector || 'cone', color: '#F2705E', width: 3 });
+      return PS.anchor.attach(out, target, 'wrap');
     }
     // Arrows and text labels are placed relative to the right middle of the element.
     if (a.type === 'arrow') {
@@ -120,8 +174,7 @@ BUILD = """([spec, meta]) => {
     }
     throw new Error('unknown annotation type ' + a.type);
   });
-  const [fsel, fpad] = spec.frame;
-  const frame = { ...pad(rectOf(fsel), fpad), target: PS.anchor.describe(el(fsel)), pad: fpad };
+  const frame = { ...frameRect, target: PS.anchor.describe(el(fsel)), pad: fpad, padMode: 'clear' };
   const ops = (spec.ops || []).map((o) => (o.sel ? { op: o.op, target: PS.anchor.describe(el(o.sel)) } : { op: o.op }));
   return {
     palikkashot: PS.recipe.FORMAT,
@@ -131,10 +184,10 @@ BUILD = """([spec, meta]) => {
     scroll: { x: scrollX, y: scrollY },
     frame,
     scale: 1,
-    frameStyle: meta.frameStyle,
+    ...(styled ? {} : { frameStyle: meta.frameStyle }),
     salt: meta.salt,
     options: { keepHeadings: false },
-    legend: !!spec.legend,
+    ...(styled ? {} : { legend: !!spec.legend }),
     filters: spec.filters || [],
     keep: (spec.keep || []).map((s) => PS.anchor.describe(el(s))),
     ops,
@@ -170,7 +223,9 @@ def main(argv: list[str] | None = None) -> int:
             if page.errors or page.blocked:
                 print(f"{name}: page errors {page.errors} blocked {page.blocked}", file=sys.stderr)
                 return 1
-            out = OUT / f"{name}.recipe.json"
+            out_dir = OUT_STYLED if spec.get("styled") else OUT
+            out_dir.mkdir(exist_ok=True)
+            out = out_dir / f"{name}.recipe.json"
             out.write_text(json.dumps(recipe, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             print(f"{name} → {out.relative_to(common.ROOT)}")
             page.context.close()

@@ -22,7 +22,8 @@
       "name": "Members Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@ex",
       "css": "#main"
     },
-    "pad": 8
+    "pad": 8,
+    "padMode": "clear"
   },
   "scale": 1,
   "frameStyle": {
@@ -105,9 +106,9 @@
       "type": "callout",
       "cx": 813.4003254019487,
       "cy": 268,
+      "number": 1,
       "r": 26,
       "color": "#FAC80A",
-      "number": 1,
       "anchor": {
         "target": {
           "tag": "dd",

@@ -18,6 +18,7 @@ const CONTENT_FILES = [
   "engine/anchor.js",
   "engine/recipe.js",
   "engine/legend.js",
+  "engine/style.js",
   "engine/guide.js",
   "platform.js",
   "ui/icons.js",
