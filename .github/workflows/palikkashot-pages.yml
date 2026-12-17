@@ -1,7 +1,8 @@
 name: Palikkashot site
 
 # Tests the Palikkashot extension (screenshot-annotator/), builds its packages and website
-# (landing page, downloads, live demo) and deploys the site to this repo's GitHub Pages:
+# (landing page, downloads, live demo, docs with generated screenshots) and deploys the site to
+# this repo's GitHub Pages:
 # https://suomen-palikkaharrastajat-ry.github.io/master-builder/
 #
 # Pull requests run lint, test and build only. Deploys happen from main (the github-pages
@@ -99,18 +100,26 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-chromium
 
+      # Same fonts as the test job, so the docs screenshots render the same on every deploy.
       - name: Install Playwright and Chromium
         run: |
           python -m pip install "playwright==${PLAYWRIGHT_VERSION}"
           python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
 
-      - name: Build packages and site
-        run: make site
+      # Packages, site, and the docs screenshots: generated from the demo by site/tools/shots.py
+      # (UI shots with Playwright, committed recipes rendered by the runner with --strict).
+      - name: Build packages, site and docs screenshots
+        run: make pages PYTHON=python
 
-      # The exact folder that gets deployed, served under the /master-builder/ prefix.
+      # The exact folder that gets deployed, served under the /master-builder/ prefix. Full mode:
+      # every docs screenshot must be there, no "generated in CI" placeholders.
       - name: Check the built site
         working-directory: screenshot-annotator/tests
-        run: PS_SITE_DIR=../_site python -m unittest -v test_site
+        env:
+          PS_SITE_DIR: ../_site
+          PS_SITE_FULL: "1"
+        run: python -m unittest -v test_site
 
       - name: Configure Pages
         if: github.event_name != 'pull_request'

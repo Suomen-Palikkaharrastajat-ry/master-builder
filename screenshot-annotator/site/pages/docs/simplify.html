@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simplify · Palikkashot docs</title>
+<meta name="description" content="Wireframe, skeleton text, placeholders and Keep: screenshots that survive copy and data changes.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Simplify</h1>
+<p class="lead">A screenshot goes stale when any text, number or picture on it changes. Simplify replaces that
+detail with abstraction, so the shot stays true for longer and the reader looks at what matters.</p>
+
+<h2 class="type-h2" id="filters">Filters</h2>
+<!-- @shot ui-menu-simplify | The Simplify menu listing Wireframe preset, Skeleton text, Lorem text, Placeholder media, Mute colours, Focus Keep elements and Flat -->
+<ul>
+  <li><strong>Wireframe</strong>: a preset of skeleton text, placeholder media, muted colours and flat surfaces.</li>
+  <li><strong>Skeleton text</strong>: each line of text becomes a bar; the layout stays exactly the same.</li>
+  <li><strong>Lorem text</strong>: placeholder words of the same length.</li>
+  <li><strong>Placeholder media</strong>: images and avatars become neutral boxes.</li>
+  <li><strong>Mute colours</strong>, <strong>Focus</strong> (blur and fade everything except Keep elements) and <strong>Flat</strong> (no shadows).</li>
+</ul>
+
+<h2 class="type-h2" id="keep">Keep the part the doc is about</h2>
+<p>Pick <strong>Keep</strong> (<kbd>K</kbd>) and click an element: it stays fully detailed while the rest is
+simplified. <kbd>Shift</kbd>+click picks the parent instead.</p>
+<!-- @shot simplify-original | The members page of the demo as it looks: profile card and the active members table | Original. -->
+<!-- @shot simplify-wireframe | The same members page as a wireframe: the profile card is grey bars and a placeholder avatar, while the members table, marked Keep, is still fully detailed | Wireframe, with the members table marked Keep. -->
+<!-- @shot simplify-skeleton | The same members page with only Skeleton text: colours and pictures stay, every line of text is a grey bar | Skeleton text only. -->
+
+<h2 class="type-h2" id="edit">Hide and edit</h2>
+<p><strong>Hide</strong> (<kbd>D</kbd>) removes an element from the shot, for example a cookie banner or, in these
+docs, the demo's launcher button. <strong>Edit</strong> (<kbd>E</kbd>) rewrites an element's text, for a shorter
+label or a cleaner example value.</p>
+<nav class="next" aria-label="Previous and next page"><a href="annotate.html">← Annotate</a><a href="privacy.html">Privacy →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>

@@ -23,7 +23,7 @@ import json
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 ENGINE = [f.removeprefix("engine/") for f in content_files() if f.startswith("engine/")]
+# Same-origin path the in-page fetcher uses; the runner answers it (see render_recipe).
+ASSET_PROXY = "/__palikkashot_asset__"
 LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--font-render-hinting=none"]
 
 # Determinism: finish CSS animations/transitions instantly and hide text carets before any page script runs,
@@ -97,15 +99,17 @@ def render_recipe(browser, path: Path, args: argparse.Namespace) -> Rendered:
         if args.freeze_time:
             page.clock.set_fixed_time(args.freeze_time)
 
-        def fetch_asset(url: str, _ctx=ctx) -> str:
-            # Fetch with Playwright's request API: no CORS limits, same cookies as the page.
-            res = _ctx.request.get(url)
-            if not res.ok:
-                raise RuntimeError(f"HTTP {res.status} for {url}")
-            mime = (res.headers.get("content-type") or "application/octet-stream").split(";")[0]
-            return f"data:{mime};base64,{base64.b64encode(res.body()).decode()}"
+        def fetch_asset(route) -> None:
+            # Assets (images, SVGs, fonts) are fetched outside the page, so CORS doesn't apply, with the
+            # page's cookies. The page asks for same-origin ASSET_PROXY?u=<url> and this route answers it.
+            # (A sync API call inside an exposed function deadlocks, so this is a route, not expose_function.)
+            target = parse_qs(urlsplit(route.request.url).query).get("u", [""])[0]
+            if not target.startswith(("http://", "https://")):
+                route.fulfill(status=400, body="only http(s) assets")
+                return
+            route.fulfill(response=route.fetch(url=target, method="GET"))
 
-        page.expose_function("__psFetch", fetch_asset)
+        page.route(f"**{ASSET_PROXY}?*", fetch_asset)
         page.goto(rebase(recipe["url"], args.base_url), wait_until="networkidle", timeout=args.timeout * 1000)
         if args.wait_for:
             page.wait_for_selector(args.wait_for, timeout=args.timeout * 1000)
@@ -113,8 +117,9 @@ def render_recipe(browser, path: Path, args: argparse.Namespace) -> Rendered:
         for f in ENGINE:
             page.add_script_tag(path=str(ROOT / "engine" / f))
         result = page.evaluate(
-            "([recipe, format]) => Palikkashot.recipe.run(recipe, { format, fetcher: window.__psFetch })",
-            [recipe, args.format])
+            """([recipe, format, proxy]) => Palikkashot.recipe.run(recipe, { format,
+                 fetcher: (u) => Palikkashot.snapshot.pageFetcher(`${location.origin}${proxy}?u=${encodeURIComponent(u)}`) })""",
+            [recipe, args.format, ASSET_PROXY])
         data = (result["svg"].encode("utf-8") if args.format == "svg"
                 else base64.b64decode(result["dataUrl"].split(",", 1)[1]))
         return Rendered(data, list(result.get("warnings") or []))

@@ -12,6 +12,12 @@ Standard library only, so it runs anywhere `make` does. It copies files and fill
   the packages that `make dist` built.
 - `<!-- @scripts -->` becomes one <script> per extension content script, in the order of
   background.js CONTENT_FILES (the single source), without the extension-only entry ui/main.js.
+- `<!-- @tools -->` becomes the table of stage tools and their keys, read from ui/stage.js TOOLS.
+- Docs screenshots: `<!-- @shot NAME | alt text | optional caption -->` and `<!-- @snippet NAME.md -->`.
+  With `--shots DIR` (made by site/tools/shots.py, see `make pages`) they become an image in docs/img/
+  and a code block, and every marker must have its file and every file must be used. Without it
+  (`make site`) each becomes a visible "generated in CI" placeholder, so the site is still complete.
+- Links to the page itself get aria-current="page".
 
 The build fails when an output page still holds a placeholder or a root-absolute URL.
 """
@@ -19,9 +25,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import re
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -42,8 +50,102 @@ EXTENSION_ONLY = {"ui/main.js"}
 ABSOLUTE_URL = re.compile(r"""\b(?:href|src|action|srcset)\s*=\s*["']/(?!/)|url\(\s*["']?/(?!/)""")
 
 
+SHOT = re.compile(r"<!-- @shot ([\w-]+) \| ([^|]+?)(?: \| ([^|]+?))? -->")
+SNIPPET = re.compile(r"<!-- @snippet ([\w.-]+) -->")
+TOOL = re.compile(r'\{ id: "(\w+)", key: "(\w)", label: "([^"]+)" \}')
+
+
 class BuildError(Exception):
     pass
+
+
+class Shots:
+    """Generated docs images and snippets (or placeholders when there are none)."""
+
+    def __init__(self, folder: Path | None):
+        self.folder = folder
+        self.used: set[str] = set()
+        if folder is not None and not folder.is_dir():
+            raise BuildError(f"no screenshots folder {folder}: run `make site-shots` first")
+
+    def _file(self, name: str, where: str) -> Path | None:
+        if self.folder is None:
+            return None
+        path = self.folder / name
+        if not path.is_file():
+            raise BuildError(f"{where}: screenshot {name} was not generated (site/tools/shots.py)")
+        self.used.add(name)
+        return path
+
+    def shot(self, m: re.Match, root: str, where: str) -> str:
+        name, alt, caption = m.group(1), m.group(2).strip(), (m.group(3) or "").strip()
+        path = self._file(f"{name}.png", where)
+        if path is None:
+            body = (f'<div class="shot-placeholder" role="img" aria-label="{html.escape(alt)}">'
+                    f'<strong>Screenshot generated in CI</strong><span>{html.escape(alt)}</span>'
+                    f'<span>Run <code>make pages</code> to generate it locally.</span></div>')
+        else:
+            w, h = png_size(path)
+            body = (f'<img src="{root}docs/img/{name}.png" alt="{html.escape(alt)}" width="{w}" height="{h}" '
+                    f'loading="lazy" data-shot="{name}">')
+        cap = f"<figcaption>{caption}</figcaption>" if caption else ""
+        return f'<figure class="shot">{body}{cap}</figure>'
+
+    def snippet(self, m: re.Match, where: str) -> str:
+        name = m.group(1)
+        path = self._file(name, where)
+        if path is None:
+            return (f'<div class="shot-placeholder" role="note"><strong>Generated in CI</strong>'
+                    f'<span>{html.escape(name)}</span><span>Run <code>make pages</code> to generate it locally.</span></div>')
+        return f'<pre class="snippet" data-snippet="{name}"><code>{html.escape(path.read_text(encoding="utf-8").strip())}</code></pre>'
+
+    def copy_used(self, out: Path) -> None:
+        if self.folder is None:
+            return
+        made = {f.name for f in self.folder.iterdir() if f.suffix in (".png", ".md")}
+        unused = sorted(made - self.used)
+        if unused:
+            raise BuildError(f"generated but not used in any page: {unused} (remove them from shots.py or use them)")
+        img = out / "docs/img"
+        img.mkdir(parents=True, exist_ok=True)
+        for name in sorted(self.used):
+            if name.endswith(".png"):
+                shutil.copy2(self.folder / name, img / name)
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    head = path.read_bytes()[:24]
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise BuildError(f"{path} is not a PNG")
+    return struct.unpack(">II", head[16:24])
+
+
+def tools_table() -> str:
+    tools = TOOL.findall((ROOT / "ui/stage.js").read_text(encoding="utf-8"))
+    if len(tools) < 10:
+        raise BuildError("could not read TOOLS from ui/stage.js")
+    rows = "\n".join(f"<tr><td><kbd>{key.upper()}</kbd></td><td>{html.escape(label)}</td></tr>" for _id, key, label in tools)
+    return f'<table class="keys"><thead><tr><th scope="col">Key</th><th scope="col">Tool</th></tr></thead>\n<tbody>\n{rows}\n</tbody></table>'
+
+
+def mark_current(text: str, rel: Path) -> str:
+    """aria-current="page" on links (without a fragment) that point at the page itself."""
+    def sub(m: re.Match) -> str:
+        href = m.group(2)
+        if "#" in href or "://" in href:
+            return m.group(0)
+        target = (rel.parent / href).as_posix()
+        parts: list[str] = []
+        for part in target.split("/"):
+            if part == "..":
+                if parts:
+                    parts.pop()
+            elif part not in ("", "."):
+                parts.append(part)
+        if "/".join(parts) != rel.as_posix() or "aria-current" in m.group(0):
+            return m.group(0)
+        return f'{m.group(1)}href="{href}" aria-current="page"'
+    return re.sub(r'(<a\b[^>]*?)href="([^"]+)"', sub, text)
 
 
 def version() -> str:
@@ -81,23 +183,33 @@ def check_output(text: str, where: str) -> None:
         raise BuildError(f"{where}:{line}: root-absolute URL ({m.group(0)!r}); use a relative URL")
 
 
-def render_page(src: Path, rel: Path, values: dict[str, str]) -> str:
-    text = src.read_text(encoding="utf-8")
-    text = re.sub(r"<!-- @include (\w+) -->",
+def render_page(src: Path, rel: Path, values: dict[str, str], shots: Shots | None = None) -> str:
+    return render_page_text(src.read_text(encoding="utf-8"), rel, values, shots)
+
+
+def render_page_text(text: str, rel: Path, values: dict[str, str], shots: Shots | None = None) -> str:
+    shots = shots or Shots(None)
+    text = re.sub(r"<!-- @include ([\w-]+) -->",
                   lambda m: (SITE / "partials" / f"{m.group(1)}.html").read_text(encoding="utf-8").rstrip("\n"), text)
     root = "../" * (len(rel.parts) - 1) or "./"
     scripts = "\n".join(f'<script src="palikkashot/{f}" defer></script>' for f in demo_scripts())
     text = text.replace("<!-- @scripts -->", scripts)
+    if "<!-- @tools -->" in text:
+        text = text.replace("<!-- @tools -->", tools_table())
+    text = SHOT.sub(lambda m: shots.shot(m, root, str(rel)), text)
+    text = SNIPPET.sub(lambda m: shots.snippet(m, str(rel)), text)
     text = text.replace("{{root}}", root)
     for key, val in values.items():
         text = text.replace("{{" + key + "}}", val)
+    text = mark_current(text, rel)
     check_output(text, str(rel))
     return text
 
 
-def build(out: Path, artifacts: Path) -> Path:
+def build(out: Path, artifacts: Path, shots_dir: Path | None = None) -> Path:
     ver = version()
     pkgs = package_info(artifacts, ver)
+    shots = Shots(shots_dir)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -111,7 +223,8 @@ def build(out: Path, artifacts: Path) -> Path:
         rel = src.relative_to(SITE / "pages")
         dest = out / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(render_page(src, rel, values), encoding="utf-8")
+        dest.write_text(render_page(src, rel, values, shots), encoding="utf-8")
+    shots.copy_used(out)
 
     shutil.copytree(SITE / "static", out / "assets")
     for f in (out / "assets").rglob("*.css"):
@@ -148,9 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=str(ROOT / "_site"), help="output folder (replaced)")
     ap.add_argument("--artifacts", default=str(ROOT / "web-ext-artifacts"), help="where `make dist` put the packages")
+    ap.add_argument("--shots", help="generated docs screenshots (site/tools/shots.py); without it, placeholders")
     args = ap.parse_args(argv)
     try:
-        out = build(Path(args.out), Path(args.artifacts))
+        out = build(Path(args.out), Path(args.artifacts), Path(args.shots) if args.shots else None)
     except BuildError as err:
         print(f"site build failed: {err}", file=sys.stderr)
         return 1

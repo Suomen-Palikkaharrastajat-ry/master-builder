@@ -5,6 +5,7 @@ useful after the UI changes.
 
 **Website, downloads and live demo:** https://suomen-palikkaharrastajat-ry.github.io/master-builder/
 (try it without installing: https://suomen-palikkaharrastajat-ry.github.io/master-builder/demo/index.html).
+**Docs with screenshots:** https://suomen-palikkaharrastajat-ry.github.io/master-builder/docs/index.html
 
 Press **Alt+Shift+S** (or click the toolbar icon). The page is **snapshotted**: a self-contained
 copy with all styles inlined appears over the real page. All further work happens on that copy,
@@ -183,7 +184,9 @@ served on port 1234:
 | `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads |
 | `runner/` | Headless recipe runner |
 | `tests/` | `unittest` + Playwright suites and fixtures |
-| `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app. Built into `_site/` |
+| `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app and the docs. Built into `_site/` |
+| `site/shots/` | Committed recipes for the docs' result images, written by `site/tools/author_recipes.py` |
+| `site/tools/` | `shots.py` generates every docs screenshot from the built demo (never committed) |
 
 ## Development
 
@@ -191,8 +194,10 @@ served on port 1234:
 make test          # all suites in headless Chromium (playwright-python, from nixpkgs)
 make lint          # web-ext lint
 make dist          # web-ext-artifacts/palikkashot-<v>.xpi and -chrome.zip
-make site          # the website into _site/ (packages, landing page, live demo)
-make site-serve    # preview it at http://127.0.0.1:8000/master-builder/
+make site          # the website into _site/ (packages, landing page, live demo, docs with placeholders)
+make pages         # the deployed site: make site + docs screenshots generated into _shots/ (Playwright)
+make site-serve    # preview the last build at http://127.0.0.1:8000/master-builder/
+make site-recipes  # rewrite site/shots/*.recipe.json after a demo change breaks an anchor
 ```
 
 The site is deployed to GitHub Pages by `.github/workflows/palikkashot-pages.yml` on every push to `main`
@@ -203,6 +208,13 @@ Locally the default is `PS_E2E=require`, so the same problem fails. `tests/test_
 `/master-builder/` prefix as Pages, checks every link and download, and opens Palikkashot on the demo.
 The demo loads the extension's content scripts directly (in `CONTENT_FILES` order, without `ui/main.js`),
 so `platform.js` uses its web fallbacks: localStorage, `<a download>` and no viewport photo.
+
+The docs' screenshots are generated on every deploy and never committed. `site/tools/shots.py` drives
+Palikkashot on the built demo for the UI images (dock, menus, guide panel) and renders the committed recipes
+in `site/shots/` with the runner (`--strict`, `--freeze-time`), plus a drift check against the demo's
+`?variant=changed`. `make site` alone puts a visible "generated in CI" placeholder where each image goes;
+CI checks the full build with `PS_SITE_FULL=1`, which fails on any placeholder. Because `test_site.py` also
+renders the recipes with `--strict`, a demo change that breaks an anchor fails `make test`.
 
 - Chrome: `chrome://extensions` → Developer mode → *Load unpacked* → this folder.
 - Firefox (140+): `about:debugging` → *This Firefox* → *Load Temporary Add-on* → `manifest.json`.

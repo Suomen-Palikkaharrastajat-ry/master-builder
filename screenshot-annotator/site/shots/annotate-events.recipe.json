@@ -1,0 +1,131 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/events",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 324,
+    "y": 141,
+    "w": 840,
+    "h": 340,
+    "target": {
+      "tag": "div",
+      "name": "Sat 14 March 2026 · Brickton Library Brick Days 2026 Our yearly public exhibitio",
+      "css": "#main > section:nth-of-type(2) > div"
+    },
+    "pad": 28
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": true,
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "callout",
+      "cx": 352,
+      "cy": 169,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 1,
+      "label": "Each event card shows the date and place",
+      "anchor": {
+        "target": {
+          "tag": "article",
+          "testAttr": "data-testid",
+          "testId": "event-brickdays",
+          "name": "Sat 14 March 2026 · Brickton Library Brick Days 2026 Our yearly public exhibitio",
+          "css": "#main > section:nth-of-type(2) > div > article:nth-of-type(1)"
+        },
+        "ref": {
+          "x": 352,
+          "y": 169,
+          "w": 250.65625,
+          "h": 284
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "rect",
+      "x": 367,
+      "y": 382,
+      "w": 220.65625,
+      "h": 56,
+      "color": "#F2705E",
+      "width": 3,
+      "anchor": {
+        "target": {
+          "tag": "a",
+          "id": "signup-brickdays",
+          "role": "link",
+          "name": "Sign up",
+          "css": "#signup-brickdays"
+        },
+        "ref": {
+          "x": 373,
+          "y": 388,
+          "w": 208.65625,
+          "h": 44
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-3",
+      "type": "callout",
+      "cx": 611.9315754019487,
+      "cy": 410,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 2,
+      "label": "Sign up opens the form with this event selected",
+      "anchor": {
+        "target": {
+          "tag": "a",
+          "id": "signup-brickdays",
+          "role": "link",
+          "name": "Sign up",
+          "css": "#signup-brickdays"
+        },
+        "ref": {
+          "x": 373,
+          "y": 388,
+          "w": 208.65625,
+          "h": 44
+        },
+        "mode": "pin"
+      }
+    }
+  ]
+}

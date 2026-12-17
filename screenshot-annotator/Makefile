@@ -7,7 +7,9 @@
 ##   make dist-firefox  — .xpi for Firefox (about:debugging → Load Temporary Add-on)
 ##   make dist-chrome   — .zip for Chrome (or load the folder via chrome://extensions → Load unpacked)
 ##   make site          — build the website (landing page, downloads, live demo) into _site/
+##   make pages         — the deployed site: make site + docs screenshots generated from the demo (Playwright)
 ##   make site-serve    — preview the built site under the GitHub Pages prefix /master-builder/
+##   make site-recipes  — rewrite the committed docs recipes (site/shots/) after a big demo change
 ##   make shots R=docs/shots  — regenerate screenshots from recipes, headless
 ##   make shots-check R=docs/shots  — report screenshots that drifted from their recipes (ARGS=--update accepts)
 ##   make clean         — remove build artifacts
@@ -24,12 +26,13 @@ WEB_EXT   ?= nix run nixpkgs\#web-ext --
 PYTHON    ?= playwright-python
 REPORT    ?= shots-report
 SITE      ?= $(SRC_DIR)_site
+SHOTS     ?= $(SRC_DIR)_shots
 PORT      ?= 8000
 
 # Everything the extension needs at runtime (tests, runner and build files stay out of the packages).
 PACKAGE   := manifest.json background.js platform.js engine ui icons
 
-.PHONY: help test lint dist dist-firefox dist-chrome site site-serve shots shots-check clean
+.PHONY: help test lint dist dist-firefox dist-chrome site site-shots pages site-recipes site-serve shots shots-check clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -41,7 +44,7 @@ test: ## Run all tests in headless Chromium (playwright-python)
 lint: ## Lint extension sources with web-ext
 	$(WEB_EXT) lint --source-dir "$(SRC_DIR)" \
 		--ignore-files Makefile README.md 'tests/**' 'runner/**' 'site/**' '_site/**' 'web-ext-artifacts/**' \
-		'shots-report/**' 'icons/brick.svg'
+		'shots-report/**' '_shots/**' 'icons/brick.svg'
 
 dist: dist-firefox dist-chrome ## Build Firefox and Chrome packages
 
@@ -60,7 +63,17 @@ dist-chrome: ## Build .zip for Chrome
 site: dist ## Build the website into _site/ (no browser needed)
 	python3 "$(SRC_DIR)site/build.py" --out "$(SITE)" --artifacts "$(ARTIFACTS)"
 
-site-serve: site ## Preview the site at http://127.0.0.1:$(PORT)/master-builder/ (the Pages path prefix)
+site-shots: site ## Generate the docs screenshots from the built demo into _shots/ (Playwright)
+	$(PYTHON) "$(SRC_DIR)site/tools/shots.py" --site "$(SITE)" --out "$(SHOTS)"
+
+pages: site-shots ## Build the deployed site: site + docs screenshots
+	python3 "$(SRC_DIR)site/build.py" --out "$(SITE)" --artifacts "$(ARTIFACTS)" --shots "$(SHOTS)"
+
+site-recipes: site ## Rewrite the committed docs recipes in site/shots/ from site/tools/author_recipes.py
+	$(PYTHON) "$(SRC_DIR)site/tools/author_recipes.py" --site "$(SITE)"
+
+site-serve: ## Preview the built site (make site or make pages) at http://127.0.0.1:$(PORT)/master-builder/
+	@test -f "$(SITE)/index.html" || { echo "No site in $(SITE): run make site or make pages first"; exit 1; }
 	@tmp=$$(mktemp -d) && ln -s "$(abspath $(SITE))" "$$tmp/master-builder" && \
 		echo "Serving http://127.0.0.1:$(PORT)/master-builder/" && \
 		python3 -m http.server --bind 127.0.0.1 --directory "$$tmp" $(PORT)
@@ -72,4 +85,4 @@ shots-check: ## Check screenshots for drift: make shots-check R=path/to/recipes 
 	$(PYTHON) "$(SRC_DIR)runner/palikkashot_run.py" $(R) --compare --report-dir "$(REPORT)" $(ARGS)
 
 clean: ## Remove build artifacts
-	rm -rf "$(ARTIFACTS)" "$(SITE)" "$(SRC_DIR)tests/__pycache__" "$(SRC_DIR)runner/__pycache__"
+	rm -rf "$(ARTIFACTS)" "$(SITE)" "$(SHOTS)" "$(SRC_DIR)tests/__pycache__" "$(SRC_DIR)runner/__pycache__"

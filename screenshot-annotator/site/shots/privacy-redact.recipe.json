@@ -1,0 +1,203 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/members",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 340,
+    "y": 157,
+    "w": 808,
+    "h": 240,
+    "target": {
+      "tag": "article",
+      "id": "profile",
+      "testAttr": "data-testid",
+      "testId": "profile-card",
+      "name": "Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@example.or",
+      "css": "#profile"
+    },
+    "pad": 12
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": true,
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "redact",
+      "x": 578.046875,
+      "y": 254,
+      "w": 207.078125,
+      "h": 28,
+      "style": "solid",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-email",
+          "name": "aino.esimerkki@example.org",
+          "css": "#contact-email"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 256,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "redact",
+      "x": 578.046875,
+      "y": 282,
+      "w": 207.078125,
+      "h": 28,
+      "style": "pixelate",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-phone",
+          "name": "+358 40 123 4567",
+          "css": "#contact-phone"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 284,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-3",
+      "type": "redact",
+      "x": 578.046875,
+      "y": 310,
+      "w": 207.078125,
+      "h": 28,
+      "style": "blur",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "hetu",
+          "name": "150384-934W",
+          "css": "#hetu"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 312,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-4",
+      "type": "callout",
+      "cx": 813.4003254019487,
+      "cy": 268,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 1,
+      "label": "Solid",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-email",
+          "name": "aino.esimerkki@example.org",
+          "css": "#contact-email"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 256,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-5",
+      "type": "callout",
+      "cx": 813.4003254019487,
+      "cy": 296,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 2,
+      "label": "Pixelate",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-phone",
+          "name": "+358 40 123 4567",
+          "css": "#contact-phone"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 284,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-6",
+      "type": "callout",
+      "cx": 813.4003254019487,
+      "cy": 324,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 3,
+      "label": "Blur",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "hetu",
+          "name": "150384-934W",
+          "css": "#hetu"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 312,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "pin"
+      }
+    }
+  ]
+}

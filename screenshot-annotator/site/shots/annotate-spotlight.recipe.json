@@ -1,0 +1,178 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html#/members",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 344,
+    "y": 109,
+    "w": 800,
+    "h": 595.9375,
+    "target": {
+      "tag": "main",
+      "id": "main",
+      "role": "main",
+      "name": "Members Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@ex",
+      "css": "#main"
+    },
+    "pad": 8
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": false,
+  "filters": [],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "spotlight",
+      "x": 344,
+      "y": 161,
+      "w": 800,
+      "h": 232,
+      "anchor": {
+        "target": {
+          "tag": "article",
+          "id": "profile",
+          "testAttr": "data-testid",
+          "testId": "profile-card",
+          "name": "Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@example.or",
+          "css": "#profile"
+        },
+        "ref": {
+          "x": 352,
+          "y": 169,
+          "w": 784,
+          "h": 216
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-2",
+      "type": "highlight",
+      "x": 578.046875,
+      "y": 254,
+      "w": 207.078125,
+      "h": 28,
+      "color": "#FAC80A",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-email",
+          "name": "aino.esimerkki@example.org",
+          "css": "#contact-email"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 256,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "wrap"
+      }
+    },
+    {
+      "id": "ann-3",
+      "type": "callout",
+      "cx": 813.4003254019487,
+      "cy": 268,
+      "r": 26,
+      "color": "#FAC80A",
+      "number": 1,
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "contact-email",
+          "name": "aino.esimerkki@example.org",
+          "css": "#contact-email"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 256,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-4",
+      "type": "arrow",
+      "x1": 899.125,
+      "y1": 316,
+      "x2": 789.125,
+      "y2": 352,
+      "color": "#F2705E",
+      "width": 3,
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "iban",
+          "name": "FI21 1234 5600 0007 85",
+          "css": "#iban"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 340,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "pin"
+      }
+    },
+    {
+      "id": "ann-5",
+      "type": "text",
+      "x": 907.125,
+      "y": 298,
+      "text": "Fee account",
+      "size": 16,
+      "color": "#FFFFFF",
+      "bg": "#05131D",
+      "anchor": {
+        "target": {
+          "tag": "dd",
+          "id": "iban",
+          "name": "FI21 1234 5600 0007 85",
+          "css": "#iban"
+        },
+        "ref": {
+          "x": 580.046875,
+          "y": 340,
+          "w": 203.078125,
+          "h": 24
+        },
+        "mode": "pin"
+      }
+    }
+  ]
+}

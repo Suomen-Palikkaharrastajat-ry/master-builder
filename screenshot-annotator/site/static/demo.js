@@ -23,7 +23,18 @@
     el.hidden = false;
   }
 
+  // ?variant=changed: the same portal after a UI change (cards reordered, a button renamed). The docs use it
+  // to show the drift check and how annotations stay anchored to elements that moved.
+  function applyVariant() {
+    const cards = document.querySelector("[data-view=events] .cards");
+    const brickdays = document.querySelector("[data-testid=event-brickdays]");
+    if (cards && brickdays) cards.append(brickdays);
+    const button = document.getElementById("signup-brickdays");
+    if (button) button.textContent = "Register";
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
+    if (new URLSearchParams(location.search).get("variant") === "changed") applyVariant();
     window.addEventListener("hashchange", () => {
       show(route());
       const main = document.getElementById("main");

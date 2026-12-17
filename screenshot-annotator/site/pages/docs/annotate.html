@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotate · Palikkashot docs</title>
+<meta name="description" content="Rectangles, arrows, text, numbered LEGO-brick steps, highlighter and spotlight, anchored to elements.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<!-- @include header -->
+<div class="wrap docs">
+<!-- @include docs-nav -->
+<main id="main" class="docs-body">
+<p class="type-overline">Palikkashot docs</p>
+<h1 class="type-h1">Annotate</h1>
+<p class="lead">Draw on the copy of the page. Annotations are attached to the element under them, so they stay in
+place when the page is re-captured or a recipe is replayed after a UI change.</p>
+
+<h2 class="type-h2" id="tools">Tools</h2>
+<ul>
+  <li><strong>Rectangle</strong> (<kbd>R</kbd>) and <strong>ellipse</strong> (<kbd>O</kbd>). <kbd>Shift</kbd> keeps them square or round.</li>
+  <li><strong>Arrow</strong> (<kbd>A</kbd>): drag from the label towards the target.</li>
+  <li><strong>Text label</strong> (<kbd>T</kbd>): click and type. <kbd>Enter</kbd> commits, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line.</li>
+  <li><strong>Numbered step</strong> (<kbd>N</kbd>): a LEGO-brick badge that counts up. <kbd>+</kbd> and <kbd>−</kbd>
+    change the selected one's number.</li>
+  <li><strong>Highlighter</strong> (<kbd>H</kbd>) and <strong>spotlight</strong> (<kbd>L</kbd>), which dims everything outside the area.</li>
+  <li><strong>Select</strong> (<kbd>S</kbd>): move, resize, nudge with the arrow keys, duplicate with
+    <kbd>Ctrl</kbd>+<kbd>D</kbd>, delete with <kbd>Del</kbd>.</li>
+</ul>
+<p><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click with a drawing tool works on whole elements: a rectangle wraps the element,
+an arrow points at it, and the frame tool frames it. Edges snap to elements while you drag; hold <kbd>Alt</kbd> to
+turn snapping off.</p>
+<!-- @shot annotate-events | The demo's event cards with a red rectangle around the first Sign up button, two numbered callouts, and a legend below explaining them | A rectangle, two numbered steps with labels, and the legend under the image. -->
+<!-- @shot annotate-spotlight | The member profile card under a spotlight with the rest of the page dimmed, the email highlighted in yellow, and an arrow with a dark text label pointing at the fee account | Spotlight, highlighter, a numbered step, an arrow and a text label. -->
+
+<h2 class="type-h2" id="style">Colour and stroke</h2>
+<p>The colour menu sets the colour and stroke width for new annotations, or for the selected one, and the
+background of text labels.</p>
+<!-- @shot ui-menu-style | The colour and stroke menu with colour swatches, stroke widths and text label backgrounds -->
+
+<h2 class="type-h2" id="labels">Labels and legends</h2>
+<p>Double-click a numbered step (or select it and press <kbd>Enter</kbd>) to give it a label. Labels form the
+<strong>legend</strong>: <em>Save ▸ Copy legend</em> copies them as a numbered Markdown list, and
+<em>Frame size ▸ Legend below image</em> draws them under the shot. See <a href="guides.html">Guides and legends</a>.</p>
+<nav class="next" aria-label="Previous and next page"><a href="index.html">← Getting started</a><a href="simplify.html">Simplify →</a></nav>
+</main>
+</div>
+<!-- @include footer -->
+</body>
+</html>

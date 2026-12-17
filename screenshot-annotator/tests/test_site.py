@@ -1,9 +1,12 @@
 """Smoke test of the website: build it, serve it under the GitHub Pages path prefix, crawl it and try the demo.
 
 Which site is tested:
-- default: site/build.py builds into a temporary folder (packages from `make dist ARTIFACTS=<tmp>`);
+- default: site/build.py builds into a temporary folder (packages from `make dist ARTIFACTS=<tmp>`), without
+  docs screenshots, so the docs show their "generated in CI" placeholders;
 - PS_SITE_DIR=path: an already built site (CI checks the exact folder it deploys);
 - PS_SITE_URL=https://…/master-builder/: the deployed site (after a deploy).
+PS_SITE_FULL=1 additionally requires the full build (`make pages`): every docs screenshot and snippet present,
+no placeholders.
 
 Local sites are served as http://127.0.0.1:<port>/master-builder/, like
 https://suomen-palikkaharrastajat-ry.github.io/master-builder/, so a root-absolute URL breaks here too.
@@ -37,7 +40,9 @@ sys.path.insert(0, str(ROOT / "site"))
 import build  # noqa: E402
 
 PREFIX = "/master-builder/"
-PAGES = ["index.html", "demo/index.html"]
+DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "shortcuts"]
+PAGES = ["index.html", "demo/index.html"] + [f"docs/{d}.html" for d in DOCS]
+FULL = os.environ.get("PS_SITE_FULL") == "1"
 BODY_HASH = "() => [...document.body.outerHTML].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)"
 
 
@@ -52,6 +57,11 @@ class _PrefixHandler(http.server.SimpleHTTPRequestHandler):
         if not clean.startswith(PREFIX):
             return str(Path(self.directory) / "__outside_prefix__")
         return super().translate_path("/" + clean[len(PREFIX):])
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
 
 
 class _Links(html.parser.HTMLParser):
@@ -89,6 +99,39 @@ class SiteBuildTest(unittest.TestCase):
             build.check_output("<p>{{chrome.size}}</p>", "t.html")
         with self.assertRaises(build.BuildError):
             build.check_output("<!-- @scripts -->", "t.html")
+
+    def test_tools_table_comes_from_the_stage(self):
+        table = build.tools_table()
+        self.assertEqual(table.count("<tr><td><kbd>"), 14)
+        self.assertIn("<kbd>X</kbd></td><td>Redact area", table)
+
+    def test_links_to_the_page_itself_are_marked_current(self):
+        text = '<a href="../docs/guides.html">G</a> <a href="index.html">I</a> <a href="guides.html#x">X</a>'
+        out = build.mark_current(text, Path("docs/guides.html"))
+        self.assertIn('<a href="../docs/guides.html" aria-current="page">', out)
+        self.assertIn('<a href="index.html">', out)
+        self.assertIn('<a href="guides.html#x">', out)
+
+    def test_docs_screenshots_are_placeholders_or_required(self):
+        page = "<!-- @shot one | The first shot | Caption --> <!-- @snippet notes.md -->"
+        rel = Path("docs/x.html")
+        placeholder = build.render_page_text(page, rel, {}, build.Shots(None))
+        self.assertIn("Screenshot generated in CI", placeholder)
+        self.assertIn('aria-label="The first shot"', placeholder)
+        with tempfile.TemporaryDirectory() as tmp:
+            shots = build.Shots(Path(tmp))
+            with self.assertRaisesRegex(build.BuildError, "one.png was not generated"):
+                build.render_page_text(page, rel, {}, shots)
+            (Path(tmp) / "one.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (640).to_bytes(4, "big") + (480).to_bytes(4, "big"))
+            (Path(tmp) / "notes.md").write_text("# a <b>", encoding="utf-8")
+            (Path(tmp) / "spare.png").write_bytes((Path(tmp) / "one.png").read_bytes())
+            shots = build.Shots(Path(tmp))
+            out = build.render_page_text(page, rel, {}, shots)
+            self.assertIn('<img src="../docs/img/one.png" alt="The first shot" width="640" height="480"', out)
+            self.assertIn("<figcaption>Caption</figcaption>", out)
+            self.assertIn("# a &lt;b&gt;", out)
+            with self.assertRaisesRegex(build.BuildError, "spare.png"):
+                shots.copy_used(Path(tmp) / "out")
 
     def test_demo_loads_content_scripts_in_extension_order(self):
         from extension_files import content_files
@@ -217,6 +260,52 @@ class SiteTest(unittest.TestCase):
         status, sums, _ = fetch(self.base + "download/SHA256SUMS")
         self.assertEqual(status, 200)
         self.assertEqual(len(sums.decode().strip().splitlines()), 2)
+
+    def test_committed_docs_recipes_still_match_the_demo(self):
+        """The docs recipes render with --strict: every anchor still resolves on the current demo."""
+        if self.site_dir is None:
+            self.skipTest("PS_SITE_URL: the deployed site is not re-rendered")
+        # Recipes keep the demo's path (/demo/…), so serve the site at the root here, as site/tools/shots.py does.
+        srv = _Server(("127.0.0.1", 0), functools.partial(_QuietHandler, directory=str(self.site_dir)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with tempfile.TemporaryDirectory() as out:
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "runner/palikkashot_run.py"), str(ROOT / "site/shots"), "--strict",
+                 "--base-url", f"http://127.0.0.1:{srv.server_address[1]}", "--out-dir", out,
+                 "--freeze-time", "2026-01-01T12:00:00Z"],
+                capture_output=True, text=True, timeout=300)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            recipes = sorted(p.name.removesuffix(".recipe.json") for p in (ROOT / "site/shots").glob("*.recipe.json"))
+            self.assertGreaterEqual(len(recipes), 5)
+            self.assertEqual(sorted(p.stem for p in Path(out).glob("*.png")), recipes)
+
+    def test_docs_screenshots(self):
+        for doc in DOCS:
+            page = self.open(f"docs/{doc}.html")
+            figures = page.locator("figure.shot").count()
+            images = page.evaluate("""() => [...document.querySelectorAll('figure.shot img')].map(i =>
+                ({ src: i.src, alt: i.alt, ok: i.complete && i.naturalWidth > 0 }))""")
+            placeholders = page.locator(".shot-placeholder").count()
+            if FULL:
+                self.assertEqual(placeholders, 0, f"{doc}: placeholders left in a full build")
+                self.assertEqual(len(images), figures, doc)
+                for img in images:
+                    self.assertTrue(img["ok"], img["src"])
+                    self.assertGreaterEqual(len(img["alt"]), 15, f"{img['src']}: alt text too short")
+            else:
+                self.assertEqual(placeholders + len(images), figures + page.locator("div.shot-placeholder[role=note]").count(), doc)
+                if placeholders:
+                    self.assertIn("Screenshot generated in CI", page.text_content("main"))
+            page.close()
+        if FULL:
+            for doc, snippet in [("recipes", "drift-summary.md"), ("guides", "guide-example.md")]:
+                page = self.open(f"docs/{doc}.html")
+                self.assertGreater(len(page.text_content(f'pre[data-snippet="{snippet}"]') or ""), 40, snippet)
+                page.close()
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
 
     # ── Pages in a browser ───────────────────────────────────────────────
 
