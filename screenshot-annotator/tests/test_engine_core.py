@@ -1,4 +1,5 @@
 """Engine unit tests: core helpers, command stack, annotation model, anonymize."""
+import re
 import unittest
 
 from helpers import BrowserCase
@@ -124,12 +125,32 @@ class AnonymizeTest(BrowserCase):
         self.assertEqual(r["n1"], r["n2"])
         self.assertEqual(len(r["n1"].split()), 2)
         self.assertNotEqual(r["n1"], "Asko Esimerkki")
-        self.assertTrue(r["email"].endswith("@example.com"))
+        self.assertRegex(r["email"], r"@example\.com$|\.test$")  # reserved domains only
         self.assertTrue(self.js("(h) => Palikkashot.anonymize.isValidHetu(h)", r["hetu"]))
         self.assertTrue(r["phone"].startswith("+358"))
         self.assertEqual(len(r["phone"]), len("+358 40 123 4567"))
         self.assertRegex(r["scramble"], r"^[A-Z]{2}-\d\d [a-z]{2}$")
         self.assertEqual(r["classify"], ["name", "email", "date", "password", "text"])
+
+    def test_fakes_never_grow_longer_than_the_original(self):
+        r = self.js("""() => { const A = Palikkashot.anonymize; const out = [];
+          for (const v of ['aino.esimerkki@example.org', 'ab@cd.fi', 'Aino Esimerkki', 'Ari Ek', 'Kuja 1, Oulu'])
+            for (const salt of ['a', 'b', 'c']) out.push([v, A.fake(v, A.classify(v), salt)]);
+          return out; }""")
+        for orig, fake in r:
+            # Very short names and addresses have no fitting draw: the shortest one is used instead.
+            if orig not in ("Ari Ek", "Kuja 1, Oulu"):
+                self.assertLessEqual(len(fake), len(orig), (orig, fake))
+            self.assertNotEqual(fake, orig)
+        self.assertTrue(all(re.search(r"@example\.com$|\.test$", f) for o, f in r if "@" in o), r)
+
+    def test_iban_fakes_are_valid_and_never_the_original(self):
+        r = self.js("""() => { const A = Palikkashot.anonymize;
+          return ['FI21 1234 5600 0007 85', 'FI49 5000 9420 0287 30'].map(v => [A.fake(v, 'iban'), A.fake(v, 'iban')]); }""")
+        for (orig, (a, b)) in zip(['FI21 1234 5600 0007 85', 'FI49 5000 9420 0287 30'], r):
+            self.assertEqual(a, b)
+            self.assertNotEqual(a.replace(" ", ""), orig.replace(" ", ""))
+            self.assertTrue(self.js("(v) => Palikkashot.anonymize.isValidIban(v)", a), a)
 
     def test_password_fakes_never_reveal_length(self):
         r = self.js("() => ['a', 'correct horse battery staple'].map(v => Palikkashot.anonymize.fake(v, 'password'))")

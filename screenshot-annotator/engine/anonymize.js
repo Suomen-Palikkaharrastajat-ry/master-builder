@@ -144,30 +144,63 @@
     return `${date}-${ind}${HETU_CHARS[Number(date + ind) % 31]}`;
   }
 
+  /**
+   * Draw candidates until one is no longer than the original: snapshots keep element sizes, so a
+   * longer fake would wrap or overflow into neighbouring content. Falls back to the shortest draw.
+   */
+  function fitting(original, draw, fallback) {
+    const max = String(original).trim().length;
+    let best = null;
+    for (let i = 0; i < 16; i++) {
+      const c = draw();
+      if (c !== original && c.length <= max) return c;
+      if (!best || c.length < best.length) best = c;
+    }
+    return fallback && best.length > max ? fallback(best) : best;
+  }
+
+  /** Seeded, checksum-valid Finnish IBAN that never equals the original. */
+  function fakeIban(rand, original) {
+    const norm = (v) => v.replace(/\s/g, "").toUpperCase();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      let bban = "";
+      for (let i = 0; i < 14; i++) bban += String(Math.floor(rand() * 10));
+      let rem = 0;
+      for (const d of `${bban}151800`) rem = (rem * 10 + Number(d)) % 97; // "FI00" → 15 18 00
+      const iban = `FI${String(98 - rem).padStart(2, "0")}${bban}`;
+      if (iban !== norm(original)) return iban.replace(/(.{4})(?=.)/g, "$1 ");
+    }
+    return "FI21 1234 5600 0007 85";
+  }
+
   /** Deterministic replacement for `value` of the given kind. */
   function fake(value, kind, salt = "") {
     const rand = PS.prng(`${salt}|${kind}|${value}`);
     switch (kind) {
       case "empty": return value;
-      case "email": {
-        const f = PS.pick(rand, FIRST).toLowerCase(), l = PS.pick(rand, LAST).toLowerCase();
+      case "email": return fitting(value, () => {
         const ascii = (s) => s.normalize("NFD").replace(/[^\x00-\x7f]/g, "");
-        return `${ascii(f)}.${ascii(l)}@example.com`;
-      }
-      case "name": return fakeName(rand, value);
+        const f = ascii(PS.pick(rand, FIRST).toLowerCase()), l = ascii(PS.pick(rand, LAST).toLowerCase());
+        return rand() < 0.5 ? `${f}.${l}@example.com` : `${f[0]}.${l}@example.com`;
+      }, (v) => {
+        // Too short for example.com: use the reserved .test TLD (RFC 6761), trimmed to fit.
+        const room = Math.max(1, String(value).trim().length - 7);
+        return `${v[0] || "x"}@${"example".slice(0, room)}.test`;
+      });
+      case "name": return fitting(value, () => fakeName(rand, value));
       case "phone": {
         // Keep the country code / leading zero so the number still reads as local.
         const keep = (/^\s*(?:\+\d{1,3}[ -]?|0)/.exec(value) || [""])[0].length;
         return value.slice(0, keep) + value.slice(keep).replace(/\d/g, () => String(Math.floor(rand() * 10)));
       }
       case "hetu": return hetuFor(rand);
-      case "iban": return "FI21 1234 5600 0007 85".slice(0, Math.max(18, value.replace(/\s/g, "").length + 4));
+      case "iban": return fakeIban(rand, value);
       case "card": return "4242 4242 4242 4242";
       case "ipv4": return `192.0.2.${1 + Math.floor(rand() * 254)}`; // TEST-NET-1
       case "ipv6": return `2001:db8::${Math.floor(rand() * 0xffff).toString(16)}`;
       case "url-secret": return value.replace(/([?&](?:token|key|secret|sig|signature|auth|code|session|sid)=)[^&\s]+/gi, "$1REDACTED");
       case "password": return "••••••••"; // fixed length: never reveal the real length
-      case "address": return `${PS.pick(rand, STREETS)} ${1 + Math.floor(rand() * 40)}, ${PS.pick(rand, CITIES)}`;
+      case "address": return fitting(value, () => `${PS.pick(rand, STREETS)} ${1 + Math.floor(rand() * 40)}, ${PS.pick(rand, CITIES)}`);
       case "date":
       case "number": return scrambleShape(value, rand);
       default: return scrambleShape(value, rand);
