@@ -10,7 +10,8 @@
 2. Drift check: the `annotate-events` recipe is compared against the demo's ?variant=changed (cards
    reordered, a button renamed) with --compare. The diff, the new image and summary.md go to the docs.
 3. UI images: Playwright drives Palikkashot on the demo (dock, menus, personal-data scan, shortcuts, setups,
-   the team style dialog, an inset being edited, guide recording and the guide panel). The annotated dock image is itself a Palikkashot recipe:
+   the team style dialog, an inset being edited, guide recording and the guide panel, and that guide exported as an
+   animated GIF by the panel's own Export GIF, at most 400 KB). The annotated dock image is itself a Palikkashot recipe:
    numbered callouts and a legend over a screenshot of the dock.
 
 4. Image editor: the rendered simplify-original.png is opened in the web image editor (demo/image.html) like a
@@ -19,11 +20,12 @@
 5. Team style: the recipes in site/shots-styled/ leave colours and sizes out and are rendered with
    `--style site/shots-styled/team-style.json`; the style file itself is copied out as a docs snippet.
 
-Output: <out>/*.png, <out>/*.md and team-style.json, which `site/build.py --shots <out>` puts into the docs pages.
+Output: <out>/*.png, guide-animation.gif, <out>/*.md and team-style.json, which `site/build.py --shots <out>` puts into the docs pages.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import shutil
 import struct
@@ -57,6 +59,7 @@ DOCK_GROUPS = [
     ("[data-action=retake]", "[data-action=record]", "Retake, and record a guide"),
     ("[data-action=help]", "[data-action=close]", "Shortcuts and close"),
 ]
+GUIDE_VIEWPORT_H = 1120   # the window height while the guide is recorded (the sign-up form fits without scrolling)
 FRAME_STYLE = {"padding": 24, "radius": 10, "shadow": True, "background": "#F3F4F6"}
 
 
@@ -227,7 +230,10 @@ def ui_shots(browser, base: str, out: Path) -> None:
     page.keyboard.press("Control+z")  # (Escape now would close the stage: nothing is selected any more)
     page.keyboard.press("s")
 
-    # Record a guide through the event sign-up, the way a user would.
+    # Record a guide through the event sign-up, the way a user would. The window is tall enough for the whole
+    # form: clicking Sign up in an 800 px window scrolls the page, and the sticky app bar, frozen where it was
+    # stuck, would then cover "Full name" in the steps whose frame (the form) reaches above the scrolled view.
+    page.set_viewport_size({"width": common.VIEWPORT["width"], "height": GUIDE_VIEWPORT_H})
     page.click(f"{HOST} [data-action=record]")
     page.wait_for_selector(f"{HOST} .ps-pill:not([hidden])")
 
@@ -246,6 +252,9 @@ def ui_shots(browser, base: str, out: Path) -> None:
     page.keyboard.type("testi@example.org")
     page.click("#su-submit")
     steps_at_least(5)
+    if page.evaluate("() => window.scrollY") != 0:
+        raise ShotError("the page scrolled while recording the guide: make GUIDE_VIEWPORT_H taller")
+    page.set_viewport_size(common.VIEWPORT)   # back to the size the other UI shots use
     page.mouse.move(1270, 300)
     page.wait_for_timeout(1200)  # let the "step recorded" flash end
     page.screenshot(path=out / "ui-recording.png", clip=union(box(page, f"{HOST} .ps-pill"), pad=16))
@@ -256,8 +265,31 @@ def ui_shots(browser, base: str, out: Path) -> None:
     page.screenshot(path=out / "ui-guide-panel.png")
     md = page.evaluate("Palikkashot.ui.current.guideMarkdown()")
     (out / "guide-example.md").write_text(md, encoding="utf-8")
+    guide_animation(page, out)
     check_page(page, "UI shots")
     page.context.close()
+
+
+GIF_MAX_BYTES = 400 * 1024
+
+# The guide's own GIF export, with the download caught in the page instead of saved.
+EXPORT_GIF = """async (opts) => {
+  let url = null;
+  Palikkashot.platform.download = async (dataUrl) => { url = dataUrl; return true; };
+  const res = await Palikkashot.ui.current.exportGuideAnimation(opts);
+  return res && url ? url.split(',', 2)[1] : null;
+}"""
+
+
+def guide_animation(page, out: Path) -> None:
+    """The recorded guide as an animated GIF, made by the guide panel's own export (guide-animation.gif)."""
+    data = page.evaluate(EXPORT_GIF, {"width": 560, "stepMs": 2000, "pulse": True, "caption": True})
+    if not data:
+        raise ShotError("guide GIF export failed")
+    gif = base64.b64decode(data)
+    if len(gif) > GIF_MAX_BYTES:
+        raise ShotError(f"guide-animation.gif is {len(gif) // 1024} KB, more than {GIF_MAX_BYTES // 1024} KB")
+    (out / "guide-animation.gif").write_bytes(gif)
 
 
 # Where the profile card, the personal ID and the member list are in simplify-original.png: the recipe's resolved

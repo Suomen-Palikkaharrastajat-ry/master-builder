@@ -170,6 +170,22 @@ class SiteBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(build.BuildError, "spare.png"):
                 shots.copy_used(Path(tmp) / "out")
 
+    def test_docs_shot_can_be_an_animated_gif(self):
+        page = "<!-- @shot anim | An animated guide -->"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "anim.gif").write_bytes(b"GIF89a" + (560).to_bytes(2, "little") + (391).to_bytes(2, "little") + b"\xf7\0\0")
+            shots = build.Shots(Path(tmp))
+            out = build.render_page_text(page, Path("docs/x.html"), {}, shots)
+            self.assertIn('<img src="../docs/img/anim.gif" alt="An animated guide" width="560" height="391"', out)
+            shots.copy_used(Path(tmp) / "out")
+            self.assertTrue((Path(tmp) / "out/docs/img/anim.gif").is_file())
+            (Path(tmp) / "spare.gif").write_bytes(b"GIF89a")
+            with self.assertRaisesRegex(build.BuildError, "spare.gif"):
+                build.Shots(Path(tmp)).copy_used(Path(tmp) / "out2")
+            (Path(tmp) / "bad.gif").write_bytes(b"\x89PNG\r\n\x1a\n")
+            with self.assertRaisesRegex(build.BuildError, "not a GIF"):
+                build.render_page_text("<!-- @shot bad | Not really a GIF -->", Path("docs/x.html"), {}, build.Shots(Path(tmp)))
+
     def test_demo_loads_content_scripts_in_extension_order(self):
         from extension_files import content_files
         self.assertEqual(build.demo_scripts(), [f for f in content_files() if f != "ui/main.js"])
@@ -418,6 +434,10 @@ class SiteTest(unittest.TestCase):
             self.assertEqual(sorted(shots_on_page), sorted(["variants-signup", "variants-signup.dark",
                                                                 "variants-signup.fi", "variants-signup.fi.dark"]))
             page.close()
+            status, gif, _ = fetch(self.base + "docs/img/guide-animation.gif")
+            self.assertEqual(status, 200)
+            self.assertEqual(gif[:6], b"GIF89a")
+            self.assertLess(len(gif), 400 * 1024, "guide-animation.gif must stay under 400 KB")
             for doc, snippet in [("recipes", "drift-summary.md"), ("guides", "guide-example.md")]:
                 page = self.open(f"docs/{doc}.html")
                 self.assertGreater(len(page.text_content(f'pre[data-snippet="{snippet}"]') or ""), 40, snippet)

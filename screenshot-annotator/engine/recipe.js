@@ -310,8 +310,10 @@
 
   /**
    * Regenerate a screenshot from a recipe in the current page (used by the headless runner).
-   * opts: { fetcher, format: 'png'|'svg', style?, styleMode?, lang?, scheme? } → { dataUrl | svg, warnings, width, height }
+   * opts: { fetcher, format: 'png'|'svg', style?, styleMode?, lang?, scheme?, plain? } → { dataUrl | svg, warnings, width, height, spots }
    * lang: render in this language (see toState). scheme "dark": the border and legend use dark colours.
+   * plain: no border and no legend (a crop still applies), for animation frames; the result then also has spots:
+   * the callouts in output pixels, [{ id, x, y, r, number, label }] (PNG only).
    */
   async function run(recipe, opts = {}) {
     if (!recipe || recipe.palikkashot !== FORMAT) throw new Error("Not a Palikkashot recipe");
@@ -331,12 +333,19 @@
     const notes = [];
     const crop = cropPlan(root, state, region, notes);
     const renderOpts = { root, region, scale: state.scale, annotations: state.annotations, assets,
-      frame: PS.render.themedFrame(state.frameStyle, scheme), legend: state.legend, scheme, crop };
+      frame: opts.plain ? null : PS.render.themedFrame(state.frameStyle, scheme), legend: !opts.plain && state.legend, scheme, crop };
     if (opts.format === "svg") {
       return { svg: await PS.render.renderSvg(scene, renderOpts), warnings, notes };
     }
     const out = await PS.render.render(scene, renderOpts);
-    return { dataUrl: out.canvas.toDataURL("image/png"), warnings, notes, width: out.canvas.width, height: out.canvas.height };
+    const res = { dataUrl: out.canvas.toDataURL("image/png"), warnings, notes, width: out.canvas.width, height: out.canvas.height };
+    if (opts.plain) {
+      res.spots = (out.annotations || []).filter((a) => a.type === "callout").map((a) => ({
+        id: a.id || null, x: (a.cx - out.region.x) * out.scale, y: (a.cy - out.region.y) * out.scale, r: a.r * out.scale,
+        number: a.number, label: typeof a.label === "string" ? a.label : "",
+      }));
+    }
+    return res;
   }
 
   PS.recipe = { FORMAT, IMAGE_RECIPE_ERROR, emptyState, applyOps, derive, fromState, toState, run, withVariants, defaultLang, options, cropPlan };

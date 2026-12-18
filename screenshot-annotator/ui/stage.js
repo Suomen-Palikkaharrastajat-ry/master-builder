@@ -1194,7 +1194,7 @@
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (this.guidePanel.visible) {
-        if (key === "Escape") { e.preventDefault(); this.closeGuidePanel(); }
+        if (key === "Escape") { e.preventDefault(); if (!this.cancelGuideAnimation()) this.closeGuidePanel(); }
         e.stopImmediatePropagation();
         return;
       }
@@ -2437,7 +2437,10 @@
 
     // ── Guide: output ──────────────────────────────────────────────────────
 
-    /** Render one step to a canvas (the active step included, from its state). opts: { scale, thumb } */
+    /**
+     * Render one step to a canvas (the active step included, from its state).
+     * opts: { scale, thumb, plain (no border, no legend; crop kept), full (return the whole render result) }
+     */
     async renderStep(step, opts = {}) {
       const scene = step.scene;
       if (!scene._aligned) { PS.snapshot.mountOffscreen(scene)(); scene._aligned = true; }
@@ -2445,12 +2448,101 @@
       const crop = opts.thumb ? null : PS.recipe.cropPlan(root, { ...step.state, annotations: this._displayAnnotationsFor(step) }, step.state.frame || scene.viewport);
       await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), this._fetch, this.guide.assets);
       if (scene.fontCss == null) await PS.snapshot.collectFontCss(scene, this._fetch).catch(() => "");
+      const bare = opts.thumb || opts.plain;
       const out = await PS.render.render(scene, {
         root, region: step.state.frame || scene.viewport, scale: opts.scale || step.state.scale,
         annotations: this._displayAnnotationsFor(step), assets: this.guide.assets,
-        frame: opts.thumb ? null : step.state.frameStyle, legend: !opts.thumb && !!step.state.legend, crop,
+        frame: bare ? null : step.state.frameStyle, legend: !bare && !!step.state.legend, crop,
       });
-      return out.canvas;
+      return opts.full ? out : out.canvas;
+    }
+
+    /** Animation settings of the guide panel (g.options.animation), validated. */
+    guideAnimationOptions() {
+      const a = (this.guide && this.guide.options.animation) || {};
+      const width = PS.animate.WIDTHS.includes(Number(a.width)) ? Number(a.width) : PS.animate.DEFAULTS.width;
+      const seconds = [1.5, 2.5, 4].includes(Number(a.seconds)) ? Number(a.seconds) : 2.5;
+      return { width, seconds, caption: a.caption !== false, pulse: a.pulse !== false };
+    }
+
+    get animating() { return !!this._animCtl; }
+
+    /** Cancel a running GIF export. True when there was one. */
+    cancelGuideAnimation() {
+      if (!this._animCtl) return false;
+      this._animCtl.abort();
+      return true;
+    }
+
+    /**
+     * Export the guide as one animated GIF: palikkashot/<guide>-<time>.gif. opts: PS.animate options (width, stepMs,
+     * pulse, caption, …). ctl: { signal, onProgress(fraction, stepLabel) }: 0–50% renders the steps, 50–100% encodes.
+     * Resolves to { name, bytes } when saved, null when cancelled, not started or failed (a toast says which).
+     */
+    async exportGuideAnimation(opts = {}, ctl = {}) {
+      const g = this.guide;
+      if (!g || !g.steps.length || this._exporting) return null;
+      this._exporting = true;
+      const ac = new AbortController();
+      if (ctl.signal) {
+        if (ctl.signal.aborted) ac.abort();
+        else ctl.signal.addEventListener("abort", () => ac.abort(), { once: true });
+      }
+      this._animCtl = ac;
+      const report = (v, label) => { if (ctl.onProgress) ctl.onProgress(v, label); };
+      const freeSteps = () => { for (const s of steps.splice(0)) { s.canvas.width = 0; s.canvas.height = 0; } };
+      const name = `palikkashot/${PS.slug(g.title || location.hostname)}-${PS.timestamp()}.gif`;
+      // The steps as they are now: the panel stays usable (reorder, delete) while the GIF is made.
+      const list = g.steps.slice();
+      const steps = [];
+      try {
+        const n = list.length;
+        PS.animate.checkBudget(n, opts);
+        for (let i = 0; i < n; i++) {
+          if (ac.signal.aborted || this.guide !== g) throw new DOMException("Cancelled", "AbortError");
+          report(i / n / 2, `Step ${i + 1}/${n}`);
+          const st = list[i];
+          const out = await this.renderStep(st, { plain: true, full: true });
+          const m = out.annotations.find((a) => a.id === st.markerId && a.type === "callout");
+          const small = PS.animate.shrink(out.canvas, opts);
+          if (small.canvas !== out.canvas) { out.canvas.width = 0; out.canvas.height = 0; }
+          const k = out.scale * small.k;
+          steps.push({
+            canvas: small.canvas, caption: this.stepInstruction(st),
+            spot: m ? { x: (m.cx - out.region.x) * k, y: (m.cy - out.region.y) * k, r: m.r * k } : null,
+          });
+        }
+        report(0.5, "Encoding");
+        const res = await PS.animate.animateSteps(steps, opts, {
+          signal: ac.signal, onProgress: (v) => report(0.5 + v / 2, "Encoding"),
+        });
+        freeSteps();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(res.blob);
+        });
+        if (ac.signal.aborted) throw new DOMException("Cancelled", "AbortError");
+        if (!(await PS.platform.download(dataUrl, name, this.saveAs))) {
+          this.toast("Save cancelled.", "info", 1500);
+          return null;
+        }
+        this.toast(`Saved ${name.split("/").pop()} (${Math.max(1, Math.round(res.bytes.length / 1024))} KB)`, "success", 4000);
+        return { name, bytes: res.bytes.length };
+      } catch (err) {
+        if (err && err.name === "AbortError") this.toast("GIF export cancelled.", "info", 2000);
+        else if (err && err.code === "too-large") this.toast(`${err.message} (Export folder has no size limit.)`, "error", 6000);
+        else {
+          console.error("[Palikkashot] GIF export failed", err);
+          this.toast(`GIF export failed: ${err && err.message}`, "error", 4000);
+        }
+        return null;
+      } finally {
+        freeSteps();
+        this._exporting = false;
+        this._animCtl = null;
+      }
     }
 
     guideMarkdown() {
@@ -2489,7 +2581,8 @@
           canvas.width = 0;
           canvas.height = 0;
           if (g.options.includeRecipes) {
-            const recipe = PS.recipe.fromState(st.scene, { ...st.state, annotations: this._displayAnnotationsFor(st) });
+            const recipe = PS.recipe.fromState(st.scene, { ...st.state, annotations: this._displayAnnotationsFor(st) },
+              { guide: { step: i + 1, of: n, markerId: st.markerId } });
             const json = JSON.stringify(recipe, null, 2);
             await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`,
               dir + PS.guide.fileName(i + 1, n, "recipe.json"), false);

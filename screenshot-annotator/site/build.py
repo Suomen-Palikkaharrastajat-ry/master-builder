@@ -16,7 +16,7 @@ Standard library only, so it runs anywhere `make` does. It copies files and fill
 - `<!-- @tools -->` becomes the table of stage tools and their keys, read from ui/stage.js TOOLS.
 - Docs screenshots: `<!-- @shot NAME | alt text | optional caption -->` and `<!-- @snippet NAME.md -->`.
   With `--shots DIR` (made by site/tools/shots.py, see `make pages`) they become an image in docs/img/
-  and a code block, and every marker must have its file and every file must be used. Without it
+  (NAME.png, or NAME.gif for an animation) and a code block, and every marker must have its file and every file must be used. Without it
   (`make site`) each becomes a visible "generated in CI" placeholder, so the site is still complete.
 - Links to the page itself get aria-current="page".
 
@@ -82,14 +82,17 @@ class Shots:
 
     def shot(self, m: re.Match, root: str, where: str) -> str:
         name, alt, caption = m.group(1), m.group(2).strip(), (m.group(3) or "").strip()
-        path = self._file(f"{name}.png", where)
+        # A shot is a PNG, or an animated GIF (guide-animation) when only that was generated.
+        ext = "gif" if self.folder is not None and not (self.folder / f"{name}.png").is_file() \
+            and (self.folder / f"{name}.gif").is_file() else "png"
+        path = self._file(f"{name}.{ext}", where)
         if path is None:
             body = (f'<div class="shot-placeholder" role="img" aria-label="{html.escape(alt)}">'
                     f'<strong>Screenshot generated in CI</strong><span>{html.escape(alt)}</span>'
                     f'<span>Run <code>make pages</code> to generate it locally.</span></div>')
         else:
-            w, h = png_size(path)
-            body = (f'<img src="{root}docs/img/{name}.png" alt="{html.escape(alt)}" width="{w}" height="{h}" '
+            w, h = gif_size(path) if ext == "gif" else png_size(path)
+            body = (f'<img src="{root}docs/img/{name}.{ext}" alt="{html.escape(alt)}" width="{w}" height="{h}" '
                     f'loading="lazy" data-shot="{name}">')
         cap = f"<figcaption>{caption}</figcaption>" if caption else ""
         return f'<figure class="shot">{body}{cap}</figure>'
@@ -105,14 +108,14 @@ class Shots:
     def copy_used(self, out: Path) -> None:
         if self.folder is None:
             return
-        made = {f.name for f in self.folder.iterdir() if f.suffix in (".png", ".md")}
+        made = {f.name for f in self.folder.iterdir() if f.suffix in (".png", ".gif", ".md")}
         unused = sorted(made - self.used)
         if unused:
             raise BuildError(f"generated but not used in any page: {unused} (remove them from shots.py or use them)")
         img = out / "docs/img"
         img.mkdir(parents=True, exist_ok=True)
         for name in sorted(self.used):
-            if name.endswith(".png"):
+            if name.endswith((".png", ".gif")):
                 shutil.copy2(self.folder / name, img / name)
 
 
@@ -121,6 +124,13 @@ def png_size(path: Path) -> tuple[int, int]:
     if head[:8] != b"\x89PNG\r\n\x1a\n":
         raise BuildError(f"{path} is not a PNG")
     return struct.unpack(">II", head[16:24])
+
+
+def gif_size(path: Path) -> tuple[int, int]:
+    head = path.read_bytes()[:10]
+    if head[:6] not in (b"GIF87a", b"GIF89a"):
+        raise BuildError(f"{path} is not a GIF")
+    return struct.unpack("<HH", head[6:10])
 
 
 def tools_table() -> str:

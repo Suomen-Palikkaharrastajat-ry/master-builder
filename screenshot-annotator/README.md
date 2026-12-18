@@ -79,7 +79,15 @@ so the live page is never modified.
   - Edit, reorder or delete steps. Click a thumbnail to edit that step with every tool and its
     own undo history.
   - *Export folder* saves `Downloads/palikkashot/<guide>-<time>/guide.md`, `step-01.png`, and so
-    on, plus optional recipes. *Copy Markdown* copies the guide text.
+    on, plus optional recipes (each names its step marker in `guide: { step, of, markerId }`). *Copy Markdown*
+    copies the guide text.
+  - *Export GIF…* saves the whole guide as one animated GIF (`palikkashot/<guide>-<time>.gif`, `engine/animate.js`):
+    every step at the same size (width 640, 800 or 1024 px; smaller steps are centred on a light background, never
+    enlarged; at most 0.75× the width tall), without border or legend, for 1.5, 2.5 or 4 seconds, with a short
+    expanding yellow ring around the step's marker and the instruction in a caption band (both optional). One global
+    palette: exact when the frames have at most 255 colours, otherwise the club colours stay exact and the rest is
+    reduced without dithering. Only the changed rectangle of each frame is stored. A progress bar shows the work;
+    *Cancel* or Esc stops it.
 
   A recording covers one page, including navigation inside a single-page app. A full page load
   ends it, and the next time Palikkashot opens it says so.
@@ -176,6 +184,21 @@ labels go in `i18n`, keyed by annotation id:
   warning. With `--strict` these warnings fail the run.
 - **Extension:** *Save ▸ Recipe variants* has *Also dark* and a *Languages* field. With several languages the saved
   recipe gets an `i18n` entry with an empty string per label, to translate in the JSON.
+
+### Animated guide (GIF)
+
+```sh
+make shots R=docs/guide ARGS="--animate docs/guide.gif"          # recipes → the steps of one GIF
+make shots R=docs/guide ARGS="--animate docs/guide.gif --step-seconds 2 --anim-width 640 --no-pulse --loop 1"
+```
+
+`--animate OUT.gif` renders the recipes (in the order given; a directory's recipes sorted by file name) as the
+steps of one animated GIF, the same one *Export GIF…* makes: no border or legend, default variant only. A step's
+caption is the label of the callout its `guide.markerId` names (recipes from *Export folder ▸ Include recipes* carry
+it), else of the lowest-numbered callout, else none; the ring goes around that callout. `--step-seconds S` (2.5),
+`--anim-width PX` (800, 64–1280), `--no-caption`, `--no-pulse`, `--loop N` (times to play, 0 = forever).
+It cannot be combined with `--compare`, `--update`, `--format svg`, `--schemes` or `--langs` (exit 2). A recipe that
+fails to render exits 1 and writes nothing; `--strict` makes anchor warnings fail the run, like a normal run.
 
 ## Checking screenshots for drift
 
@@ -278,13 +301,13 @@ served on port 1234:
 
 | Path | Purpose |
 |---|---|
-| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `neutral` (volatile values → demo values), `brand` (palette + contrast), `crop` (crop to essentials), `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `image` (any image file → scene, density, size limits), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `recipe` |
+| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `neutral` (volatile values → demo values), `brand` (palette + contrast), `crop` (crop to essentials), `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `image` (any image file → scene, density, size limits), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `animate` (a guide as an animated GIF: frame layout, palette, LZW, GIF writer), `recipe` |
 | `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), its CSS (`styles.js`), the guide recorder (`recorder.js`) and panel (`guide-panel.js`), icons, content entry (`main.js`), the image editor's drop zone (`editor.js`, `editor.css`) |
 | `editor.html` | The extension's image editor page: static script tags in `CONTENT_FILES` order (without `ui/main.js`) plus `ui/editor.js`; `tests/test_site.py` checks the list |
 | `background.js` `CONTENT_FILES` | The one list of content scripts in load order. The tests and the runner read it |
 | `platform.js` | The only content-side file that touches `chrome.*`/`browser.*`; falls back to web APIs in tests |
 | `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads, the image context menus |
-| `runner/` | Headless recipe runner (`palikkashot_run.py`), drift check (`drift.py`, `compare.js`), variants (`variants.py`) |
+| `runner/` | Headless recipe runner (`palikkashot_run.py`, also `--animate` for a GIF), drift check (`drift.py`, `compare.js`), variants (`variants.py`) |
 | `tests/` | `unittest` + Playwright suites and fixtures |
 | `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app and the docs. Built into `_site/` |
 | `site/shots/` | Committed recipes for the docs' result images, written by `site/tools/author_recipes.py` |
@@ -338,5 +361,8 @@ Known limits:
   cannot load extensions.
 - Older versions of the extension or runner skip `inset` annotations and ignore a frame's
   `padMode: "clear"` (they pad symmetrically).
+- An animated guide holds at most 40 megapixels of frames (steps × width × height) and 15 MB; past that the export
+  stops with a hint (fewer steps or a smaller width). It is encoded on the page's main thread in short slices, so a
+  long guide takes a few seconds; there is no WebM or APNG, no crossfade, and the GIF is not part of *Export folder*.
 - Each inset renders the page once more (at its own scale); a shot holds at most 8, an inset at most 6 output
   pixels per CSS pixel and 4096 pixels per side. The stage preview of an inset follows a moment after an edit.

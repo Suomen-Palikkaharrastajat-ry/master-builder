@@ -212,3 +212,137 @@ def fixture_pixel(x: int, y: int) -> tuple[int, int, int]:
 
 def fixture_png(phys: tuple[int, int] | None = None) -> bytes:
     return encode_png(400, 300, fixture_pixel, phys)
+
+
+def _lzw_decode(data: bytes, min_size: int, count: int) -> bytearray:
+    """GIF LZW (LSB-first codes) → at most `count` palette indices."""
+    clear, eoi = 1 << min_size, (1 << min_size) + 1
+    size, nxt = min_size + 1, eoi + 1
+    table: list[bytes] = [bytes([i]) for i in range(clear)] + [b"", b""]
+    out = bytearray()
+    acc = bits = pos = 0
+    prev: bytes | None = None
+    n = len(data)
+    while True:
+        while bits < size:
+            if pos >= n:
+                return out
+            acc |= data[pos] << bits
+            pos += 1
+            bits += 8
+        code = acc & ((1 << size) - 1)
+        acc >>= size
+        bits -= size
+        if code == clear:
+            size, nxt = min_size + 1, eoi + 1
+            del table[eoi + 1:]
+            prev = None
+            continue
+        if code == eoi:
+            return out
+        if prev is None:
+            entry = table[code]
+        else:
+            if code < len(table):
+                entry = table[code]
+            elif code == len(table):
+                entry = prev + prev[:1]
+            else:
+                raise ValueError(f"bad LZW code {code} (table {len(table)})")
+            if len(table) < 4096:
+                table.append(prev + entry[:1])
+                nxt = len(table)
+                if nxt >= (1 << size) and size < 12:
+                    size += 1
+        out += entry
+        prev = entry
+        if len(out) >= count:
+            return out
+
+
+def decode_gif(data: bytes) -> dict:
+    """Decode a GIF89a with the stdlib: {w, h, loop (None without a NETSCAPE block), global_palette (list of
+    (r, g, b)), frames: [{x, y, w, h, delay_cs, disposal, indices, rgba_full}]}. rgba_full is the whole canvas
+    after compositing that frame (disposal 0/1 keep, 2 clears to transparent, 3 restores)."""
+    import struct
+
+    assert data[:6] in (b"GIF89a", b"GIF87a"), data[:6]
+    w, h, packed, _bg, _aspect = struct.unpack("<HHBBB", data[6:13])
+    pos = 13
+    palette: list[tuple[int, int, int]] = []
+    if packed & 0x80:
+        n = 2 << (packed & 7)
+        palette = [tuple(data[pos + i * 3:pos + i * 3 + 3]) for i in range(n)]  # type: ignore[misc]
+        pos += 3 * n
+    canvas = bytearray(w * h * 4)
+    frames: list[dict] = []
+    loop = None
+    gce = {"delay_cs": 0, "disposal": 0, "transparent": None}
+    trailer = False
+    while pos < len(data):
+        b = data[pos]
+        if b == 0x3B:
+            trailer = True
+            pos += 1
+            break
+        if b == 0x21:
+            label = data[pos + 1]
+            pos += 2
+            blocks = []
+            while data[pos]:
+                blocks.append(data[pos + 1:pos + 1 + data[pos]])
+                pos += 1 + data[pos]
+            pos += 1
+            if label == 0xF9:
+                body = blocks[0]
+                flags, delay, tidx = body[0], struct.unpack("<H", body[1:3])[0], body[3]
+                gce = {"delay_cs": delay, "disposal": (flags >> 2) & 7, "transparent": tidx if flags & 1 else None}
+            elif label == 0xFF and blocks and blocks[0] == b"NETSCAPE2.0":
+                loop = struct.unpack("<H", blocks[1][1:3])[0]
+            continue
+        assert b == 0x2C, f"unexpected block 0x{b:02x} at {pos}"
+        x, y, fw, fh, fpacked = struct.unpack("<HHHHB", data[pos + 1:pos + 10])
+        pos += 10
+        pal = palette
+        if fpacked & 0x80:
+            n = 2 << (fpacked & 7)
+            pal = [tuple(data[pos + i * 3:pos + i * 3 + 3]) for i in range(n)]  # type: ignore[misc]
+            pos += 3 * n
+        min_size = data[pos]
+        pos += 1
+        raw = bytearray()
+        while data[pos]:
+            raw += data[pos + 1:pos + 1 + data[pos]]
+            pos += 1 + data[pos]
+        pos += 1
+        indices = _lzw_decode(bytes(raw), min_size, fw * fh)
+        assert len(indices) == fw * fh, f"frame {len(frames)}: {len(indices)} indices for {fw}x{fh}"
+        before = bytes(canvas)
+        t = gce["transparent"]
+        for j in range(fh):
+            row = (y + j) * w
+            for i in range(fw):
+                k = indices[j * fw + i]
+                if k == t:
+                    continue
+                r, g, bl = pal[k]
+                o = (row + x + i) * 4
+                canvas[o:o + 4] = bytes((r, g, bl, 255))
+        frames.append({"x": x, "y": y, "w": fw, "h": fh, "delay_cs": gce["delay_cs"], "disposal": gce["disposal"],
+                       "indices": bytes(indices), "rgba_full": bytes(canvas)})
+        if gce["disposal"] == 2:
+            for j in range(fh):
+                o = ((y + j) * w + x) * 4
+                canvas[o:o + fw * 4] = bytes(fw * 4)
+        elif gce["disposal"] == 3:
+            canvas = bytearray(before)
+        gce = {"delay_cs": 0, "disposal": 0, "transparent": None}
+    assert trailer, "no GIF trailer"
+    return {"w": w, "h": h, "loop": loop, "global_palette": palette, "frames": frames}
+
+
+def rgba_at(frame_or_bytes, w: int, x: int, y: int) -> tuple[int, int, int]:
+    """(r, g, b) at x, y of a decoded frame's rgba_full (or any RGBA bytes w pixels wide)."""
+    buf = frame_or_bytes["rgba_full"] if isinstance(frame_or_bytes, dict) else frame_or_bytes
+    o = (y * w + x) * 4
+    return buf[o], buf[o + 1], buf[o + 2]

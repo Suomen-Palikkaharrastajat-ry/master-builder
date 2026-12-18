@@ -6,8 +6,9 @@
  * Timing: a click step's snapshot is taken synchronously in the pointerdown capture listener, before
  * the page reacts (focus, :active, checkbox toggling, mousedown-opened menus), and committed on the
  * matching click. Text fields and selects give one step on `change`; when that change fires because
- * the user pressed the next button, the snapshot just taken for that button is reused (the field is
- * shown filled). Only `PS.snapshot.snapshot()` runs during the gesture: no photo, no layout fix-ups
+ * the user pressed the next button, the snapshot just taken for that still pending press is reused (the
+ * field is shown filled). A snapshot already committed as a step is never reused: it shows the page as
+ * it was before that click. Only `PS.snapshot.snapshot()` runs during the gesture: no photo, no layout fix-ups
  * (deferred to the stage), and the defaults probe is removed right away so the live DOM stays clean.
  */
 "use strict";
@@ -15,7 +16,7 @@
 (function (PS) {
   const HOLD_MS = 2000;     // a pointerdown without a click within this is dropped (drag, cancelled press)
   const DOUBLE_MS = 400;    // a second press on the same element within this is a double-click: no new step
-  const REUSE_MS = 150;     // change right after a pointerdown snapshot reuses that scene
+  const REUSE_MS = 150;     // change right after a pending press's snapshot reuses that scene
 
   class Recorder {
     /**
@@ -29,7 +30,6 @@
       this.limited = false;
       this.active = false;
       this.pending = null;   // { el, snap, preChecked, expanded }
-      this.lastSnap = null;
       this.last = null;      // { el, t } of the last committed step
       this.typed = [];       // WeakRefs of fields typed into during this recording
       this._listeners = [];
@@ -49,7 +49,6 @@
       for (const off of this._listeners) off();
       this._listeners = [];
       this.pending = null;
-      this.lastSnap = null;
       try { PS.snapshot.cleanupDefaults(); } catch (_) { /* ignore */ }
     }
 
@@ -111,9 +110,7 @@
       PS.snapshot.cleanupDefaults();
       const ms = Math.round(performance.now() - t0);
       this.elements += scene.origMap.size;
-      const snap = this._measure(el, scene, ms);
-      this.lastSnap = snap;
-      return snap;
+      return this._measure(el, scene, ms);
     }
 
     _checkedNow(el) {
@@ -156,7 +153,8 @@
       if (this._ours(e)) return;
       const el = this._origin(e);
       if (!PS.guide.isField(el) || !this._hasCapacity()) return;
-      const recent = this.lastSnap && performance.now() - this.lastSnap.at < REUSE_MS ? this.lastSnap : null;
+      const p = this.pending;
+      const recent = p && performance.now() - p.snap.at < REUSE_MS ? p.snap : null;
       const snap = recent ? this._measure(el, recent.scene, recent.ms) : this._snap(el);
       if (PS.guide.isTextField(el) && !PS.guide.isSensitive(el) && !this.typed.some((r) => r.deref() === el)) {
         this.typed.push(new WeakRef(el));

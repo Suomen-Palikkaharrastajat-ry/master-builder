@@ -26,6 +26,7 @@ const CONTENT_FILES = [
   "engine/legend.js",
   "engine/style.js",
   "engine/guide.js",
+  "engine/animate.js",
   "platform.js",
   "ui/icons.js",
   "ui/styles.js",

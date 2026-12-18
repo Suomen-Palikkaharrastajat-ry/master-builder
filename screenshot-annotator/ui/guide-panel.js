@@ -2,6 +2,8 @@
  *
  * Each row is one step: thumbnail (click to edit the step with all stage tools), its instruction
  * (the label of the step's marker callout, so it is undoable in that step), reorder and delete.
+ * "Export GIF…" opens a row of animation options (stored in guide.options.animation) and, while the GIF
+ * is made, a progress bar with Cancel (Esc cancels too).
  * Thumbnails render after recording, one at a time in idle time. Form fields carry data-ps-input:
  * the stage lets their keys through and the panel stops them before they reach the page.
  */
@@ -80,8 +82,55 @@
         `<span class="ps-guide-spacer"></span>` +
         `<button class="ps-chip" data-guide-act="discard">Discard guide</button>` +
         `<button class="ps-chip" data-guide-act="copy-md"${n ? "" : ' aria-disabled="true"'}>Copy Markdown</button>` +
+        `<button class="ps-chip" data-guide-act="animate" aria-expanded="${this._animOpen ? "true" : "false"}"${n ? "" : ' aria-disabled="true"'}>Export GIF…</button>` +
         `<button class="ps-chip ps-chip-primary" data-guide-act="export"${n ? "" : ' aria-disabled="true"'}>Export folder</button>` +
-        `</div></div>`;
+        `</div>${this._animOpen && n ? this._animRow() : ""}</div>`;
+    }
+
+    /** The GIF row: options, or progress and Cancel while a GIF is being made. */
+    _animRow() {
+      const s = this.stage;
+      if (s.animating) {
+        return `<div class="ps-guide-anim" role="group" aria-label="Animated GIF">` +
+          `<progress class="ps-guide-progress" max="1" value="0" aria-label="GIF export progress"></progress>` +
+          `<span class="ps-guide-anim-label" aria-live="polite">Preparing…</span>` +
+          `<button class="ps-chip" data-guide-act="anim-cancel">Cancel</button></div>`;
+      }
+      const o = s.guideAnimationOptions();
+      const select = (key, label, values, cur, fmt) => `<label class="ps-guide-opt">${label} ` +
+        `<select class="ps-guide-select" data-ps-input data-anim-opt="${key}">` +
+        values.map((v) => `<option value="${v}"${v === cur ? " selected" : ""}>${fmt(v)}</option>`).join("") + `</select></label>`;
+      const check = (key, label) => `<label class="ps-guide-opt"><input class="ps-guide-check" type="checkbox" data-ps-input ` +
+        `data-anim-opt="${key}"${o[key] ? " checked" : ""}> ${label}</label>`;
+      return `<div class="ps-guide-anim" role="group" aria-label="Animated GIF">` +
+        select("width", "Width", PS.animate.WIDTHS, o.width, (v) => `${v} px`) +
+        select("seconds", "Seconds per step", [1.5, 2.5, 4], o.seconds, (v) => `${v} s`) +
+        check("caption", "Caption") + check("pulse", "Pulse") +
+        `<span class="ps-guide-spacer"></span>` +
+        `<button class="ps-chip ps-chip-primary" data-guide-act="anim-save">Save GIF</button></div>`;
+    }
+
+    /** Make and save the GIF with the row's options, showing progress in the row. */
+    async _saveGif() {
+      const s = this.stage;
+      const o = s.guideAnimationOptions();
+      const run = s.exportGuideAnimation({ width: o.width, stepMs: o.seconds * 1000, caption: o.caption, pulse: o.pulse }, {
+        onProgress: (v, label) => {
+          const bar = this.el.querySelector(".ps-guide-progress");
+          const text = this.el.querySelector(".ps-guide-anim-label");
+          if (bar) bar.value = v;
+          if (text) text.textContent = `${label} · ${Math.round(v * 100)}%`;
+        },
+      });
+      this.render();
+      const cancel = this.el.querySelector("[data-guide-act=anim-cancel]");
+      if (cancel) cancel.focus();
+      await run;
+      if (this.stage.guide && !this.el.hidden) {
+        this.render();
+        const save = this.el.querySelector("[data-guide-act=anim-save]");
+        if (save) save.focus();
+      }
     }
 
     _thumbKey(step, i) {
@@ -130,6 +179,10 @@
         case "record": s.startRecording(); break;
         case "copy-md": s.copyGuideMarkdown(); break;
         case "export": s.exportGuide(); break;
+        case "animate": this._animOpen = !this._animOpen; this.render(); break;
+        case "anim-save": void this._saveGif(); break;
+        // e.detail > 1: the second click of a double-click on Save GIF lands on Cancel, which took its place.
+        case "anim-cancel": if (e.detail < 2) s.cancelGuideAnimation(); break;
         case "discard": s.confirmDiscardGuide(); break;
         default: break;
       }
@@ -141,6 +194,11 @@
       if (!g || !t || !t.dataset) return;
       if (t.dataset.guide === "title") { g.title = t.value.replace(/\s+/g, " ").trim() || g.title; return; }
       if (t.dataset.guideOpt) { g.options[t.dataset.guideOpt] = !!t.checked; return; }
+      if (t.dataset.animOpt) {
+        const a = g.options.animation = { ...this.stage.guideAnimationOptions() };
+        a[t.dataset.animOpt] = t.type === "checkbox" ? !!t.checked : Number(t.value);
+        return;
+      }
       if (t.classList.contains("ps-guide-text")) {
         this.stage.setInstruction(Number(t.dataset.i), t.value);
         void this._renderThumbs();
@@ -151,7 +209,8 @@
       const t = e.target;
       // Keys in panel fields stay in the panel: they never reach the page.
       e.stopPropagation();
-      if (!t || !t.dataset || t.dataset.psInput === undefined || t.type === "checkbox") {
+      if (e.key === "Escape" && this.stage.cancelGuideAnimation()) { e.preventDefault(); return; }
+      if (!t || !t.dataset || t.dataset.psInput === undefined || t.type === "checkbox" || t.tagName === "SELECT") {
         if (e.key === "Escape") { e.preventDefault(); this.stage.closeGuidePanel(); }
         return;
       }

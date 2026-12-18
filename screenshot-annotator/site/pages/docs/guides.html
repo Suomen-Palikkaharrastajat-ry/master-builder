@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guides and legends · Palikkashot docs</title>
-<meta name="description" content="Record a step-by-step guide by clicking through a page, and label callouts for a legend.">
+<meta name="description" content="Record a step-by-step guide by clicking through a page, export it as Markdown or an animated GIF, and label callouts for a legend.">
 <link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{root}}assets/site.css">
 </head>
@@ -38,6 +38,22 @@ recipes); <em>Copy Markdown</em> copies the guide text.</p>
 <!-- @shot ui-guide-panel | The guide panel listing five recorded steps with thumbnails and editable instructions: Open Events, Open Sign up, Type in Full name, Type in Email, Click Sign up | The guide recorded on the demo while these docs were built. -->
 <p>The Markdown of that guide, exactly as exported:</p>
 <!-- @snippet guide-example.md -->
+
+<h2 class="type-h2" id="animation">Animated guide (GIF)</h2>
+<p><em>Export GIF…</em> in the guide panel turns the whole guide into one animated GIF that plays in a README, an
+issue or a chat message. Each step is shown for a few seconds at the same size (smaller steps sit on a light
+background, nothing is enlarged), with a short yellow ring around the step's marker and the instruction in a caption
+below. Choose the width (640, 800 or 1024 px), the seconds per step (1.5, 2.5 or 4), and whether to show the caption
+and the ring, then <em>Save GIF</em>. A progress bar shows how far it is; <em>Cancel</em> or <kbd>Esc</kbd> stops it.</p>
+<!-- @shot guide-animation | Animated GIF of the recorded sign-up guide: each step in turn with a yellow ring pulsing around its numbered marker and the instruction in a caption below | The guide above, exported with Export GIF at 560 px and 2 seconds per step. -->
+<p>The GIF has one colour table: screenshots with few colours stay exact, others are reduced without dithering, and
+the club colours always stay exact. A GIF holds at most 40 megapixels of steps and 15 MB; past that Palikkashot
+asks for fewer steps or a smaller width. Borders and legends are left out of the frames. The headless runner makes
+the same GIF from recipes, one step per recipe in the order given:</p>
+<pre><code>make shots R=docs/guide ARGS="--animate docs/guide.gif --step-seconds 2 --anim-width 640"</code></pre>
+<p>The caption is the label of the step's marker (recipes saved with <em>Export folder ▸ Include recipes</em> name it),
+else of the lowest-numbered callout. <code>--no-caption</code>, <code>--no-pulse</code> and <code>--loop N</code>
+(times to play, 0 = forever) change the rest.</p>
 
 <h2 class="type-h2" id="legend">Legends</h2>
 <p>Give numbered steps labels (double-click one, or select it and press <kbd>Enter</kbd>) and turn on

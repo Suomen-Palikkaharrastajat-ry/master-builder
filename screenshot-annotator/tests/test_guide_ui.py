@@ -4,7 +4,9 @@ import re
 import unittest
 from urllib.parse import unquote
 
-from helpers import BrowserCase, decode_png
+import base64
+
+from helpers import BrowserCase, decode_gif, decode_png
 from test_recorder import RecorderCase
 
 CAPTURE_DOWNLOADS = """() => { window.__dl = [];
@@ -124,12 +126,74 @@ class GuidePanelTest(RecorderCase):
         recipe = json.loads(unquote(dl[1]["url"].split(",", 1)[1]))
         self.assertEqual(recipe["palikkashot"], 1)
         self.assertEqual(recipe["annotations"][0]["number"], 1)
+        self.assertEqual(recipe["guide"]["step"], 1)
+        self.assertEqual(recipe["guide"]["of"], 2)
+        self.assertIn(recipe["guide"]["markerId"], [a["id"] for a in recipe["annotations"]])
         for d in dl:
             if not d["url"].startswith("data:image"):
                 self.assertNotIn("hunter2", unquote(d["url"]))
         self.page.click("[data-guide-act=copy-md]")
         self.page.wait_for_selector(".ps-toast.ps-success")
         self.assertEqual(self.js("() => navigator.clipboard.readText()"), md)
+
+    def record_two_secret(self):
+        self.record()
+        self.page.click("#password")
+        self.page.keyboard.type("hunter2-SECRET")
+        self.page.click("#next1")
+        self.wait_steps(2)
+        self.page.click(".ps-pill [data-rec=stop]")
+        self.page.wait_for_selector(".ps-guide:not([hidden])")
+        self.js(CAPTURE_DOWNLOADS)
+
+    def test_export_gif(self):
+        self.record_two_secret()
+        before = self.page_fingerprint()
+        self.page.click("[data-guide-act=animate]")
+        self.page.wait_for_selector(".ps-guide-anim [data-guide-act=anim-save]")
+        self.page.select_option("[data-anim-opt=width]", "640")
+        self.assertEqual(self.js("() => Palikkashot.ui.current.guide.options.animation.width"), 640)
+        self.page.click("[data-guide-act=anim-save]")
+        self.page.wait_for_function("() => window.__dl.length === 1", timeout=30000)
+        dl = self.js("() => window.__dl")[0]
+        self.assertRegex(dl["name"], r"^palikkashot/signup-wizard-\d{8}-\d{6}\.gif$")
+        self.assertTrue(dl["url"].startswith("data:image/gif;base64,"), dl["url"][:40])
+        data = base64.b64decode(dl["url"].split(",", 1)[1])
+        self.assertNotIn(b"hunter2", data)
+        g = decode_gif(data)
+        self.assertEqual(g["w"], 640)
+        self.assertEqual(g["loop"], 0)
+        self.assertGreaterEqual(len(g["frames"]), 2)
+        self.assertEqual((g["frames"][0]["w"], g["frames"][0]["h"]), (g["w"], g["h"]), "the first frame is whole")
+        self.assertAlmostEqual(sum(f["delay_cs"] for f in g["frames"]), 2 * 250, delta=1, msg="2 steps × 2.5 s")
+        self.page.wait_for_selector(".ps-toast.ps-success:has-text('.gif')")
+        self.page.wait_for_selector(".ps-guide-anim [data-guide-act=anim-save]")
+        self.assertEqual(self.page_fingerprint(), before)
+        self.assertEqual(self.errors, [])
+
+    def test_cancel_gif(self):
+        self.record_two_secret()
+        # Slow each step's render down, so the export is still running when Cancel is pressed.
+        self.js("""() => { const s = Palikkashot.ui.current; const orig = s.renderStep.bind(s);
+            s.renderStep = async (...a) => { await new Promise((r) => setTimeout(r, 400)); return orig(...a); }; }""")
+        self.page.click("[data-guide-act=animate]")
+        self.page.click("[data-guide-act=anim-save]")
+        self.page.wait_for_selector(".ps-guide-progress")
+        self.page.click("[data-guide-act=anim-cancel]")
+        self.page.wait_for_selector(".ps-toast:not(.ps-error):not(.ps-success):has-text('cancelled')")
+        self.page.wait_for_selector(".ps-guide-anim [data-guide-act=anim-save]")
+        self.assertFalse(self.js("() => Palikkashot.ui.current.animating"))
+        self.page.wait_for_timeout(1000)
+        self.assertEqual(self.js("() => window.__dl.length"), 0)
+        # Esc cancels a running export before it closes the panel.
+        self.page.click("[data-guide-act=anim-save]")
+        self.page.wait_for_selector(".ps-guide-progress")
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_selector(".ps-guide-anim [data-guide-act=anim-save]")
+        self.assertTrue(self.page.locator(".ps-guide").is_visible(), "the panel stays open")
+        self.assertEqual(self.js("() => window.__dl.length"), 0)
+        self.page.click("[data-guide-act=copy-md]")
+        self.page.wait_for_selector(".ps-toast.ps-success")
 
     def test_escape_closes_panel_then_stage_asks(self):
         self.record_three()

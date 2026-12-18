@@ -88,6 +88,26 @@ class RecorderTest(RecorderCase):
         self.assertNotEqual(r["shown"], "asko@example.org")
         self.assertNotIn("asko", r["json"])
 
+    def test_field_change_after_a_committed_click_takes_its_own_snapshot(self):
+        # Regression: a change right after a click step (within the reuse window) reused that click's
+        # pre-click snapshot, so the field step showed the page before the click (the docs guide showed
+        # the event list for "Type in Full name"). Only a press still pending may share its snapshot.
+        self.goto_step(2)
+        self.record()
+        self.js("""() => { const b = document.getElementById('open-settings');
+          b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0, isPrimary: true }));
+          b.click();
+          const t = document.getElementById('theme');
+          t.value = 'Dark';
+          t.dispatchEvent(new Event('change', { bubbles: true })); }""")
+        self.wait_steps(2)
+        r = self.js("""() => { const [a, b] = Palikkashot.ui.current.guide.steps;
+          const theme = document.getElementById('theme');
+          return { shared: a.scene === b.scene, before: a.scene.liveMap.has(theme), after: b.scene.liveMap.has(theme) }; }""")
+        self.assertFalse(r["before"], "the click step shows the page before the dialog opened")
+        self.assertFalse(r["shared"])
+        self.assertTrue(r["after"], "the field step shows the open dialog with its field")
+
     def test_password_is_never_recorded(self):
         self.record()
         self.page.click("#password")
