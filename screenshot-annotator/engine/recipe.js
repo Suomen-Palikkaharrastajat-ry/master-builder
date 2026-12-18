@@ -5,6 +5,8 @@
  *   ops:   [{ op: 'hide'|'anonymize'|'anonymizeAll'|'setText', id?, text?, collapse? }]
  *   keep:  [data-ps-id] — elements exempt from display filters
  *   legend: true → callout labels are listed in a band below the image (legend.js)
+ *   crop:  null | { gap, pad, marker, edges } — Crop to essentials (crop.js), applied when rendering
+ *   options: { keepHeadings, neutral?: { date, time, inKeep }, brand?: { palette } } — filter options
  *   variants, i18n: carried as opaque data for the headless runner (runner/variants.py): which colour schemes and
  *     languages to render, and per-language texts { <lang>: { text: { <annotation id>: "…" }, names: { "Save": "Tallenna" } } }.
  *     The stage never renders them; toState(…, { lang }) applies a language's texts and anchor names.
@@ -22,7 +24,7 @@
   function emptyState() {
     return {
       ops: [], filters: [], keep: [], annotations: [], frame: null, scale: 1,
-      frameStyle: null, salt: "", options: { keepHeadings: false }, legend: false, variants: null, i18n: null,
+      frameStyle: null, salt: "", options: { keepHeadings: false }, legend: false, variants: null, i18n: null, crop: null,
     };
   }
 
@@ -127,6 +129,24 @@
     return out;
   }
 
+  /** Validated filter options of a recipe: keepHeadings, neutral { date, time, inKeep }, brand { palette }. */
+  function options(o, warnings = []) {
+    const out = { keepHeadings: !!(isObj(o) && o.keepHeadings) };
+    if (!isObj(o)) return out;
+    if (isObj(o.neutral)) {
+      const n = {};
+      if (o.neutral.date !== undefined) {
+        if (PS.neutral && PS.neutral.validDate(o.neutral.date)) n.date = o.neutral.date;
+        else warnings.push(`options.neutral.date: ${JSON.stringify(o.neutral.date)} is not a YYYY-MM-DD date, ignored`);
+      }
+      if (typeof o.neutral.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(o.neutral.time)) n.time = o.neutral.time;
+      if (o.neutral.inKeep === true) n.inKeep = true;
+      if (Object.keys(n).length) out.neutral = n;
+    }
+    if (isObj(o.brand) && isObj(o.brand.palette) && PS.brand) out.brand = { palette: PS.brand.palette(o.brand.palette) };
+    return out;
+  }
+
   function describeId(scene, id) {
     const live = scene.orig(id);
     return live ? PS.anchor.describe(live) : null;
@@ -152,6 +172,7 @@
       salt: state.salt,
       options: state.options,
       legend: !!state.legend,
+      ...(state.crop ? { crop: { ...state.crop } } : {}),
       filters: state.filters.slice(),
       keep: state.keep.map((id) => describeId(scene, id)).filter(Boolean),
       ops,
@@ -180,8 +201,8 @@
     const tr = translating ? i18nFor(recipe, lang, warnings) : { text: {}, names: {} };
     const hint = `give the element a data-testid or id (or add i18n.${lang}.names)`;
     /** Resolve an anchor; in another language, warn when only fragile strategies found it. */
-    const find = (anchor, what) => {
-      const hit = PS.anchor.resolveWith(anchor, translating ? { names: tr.names } : {});
+    const find = (anchor, what, ref) => {
+      const hit = PS.anchor.resolveWith(anchor, { ...(translating ? { names: tr.names } : {}), ref });
       if (translating && hit.el && (hit.via === "css" || hit.via === "name")) {
         warnings.push(`${what}: anchor "${anchor.name || anchor.css}" was found in ${lang} only by its ${hit.via === "css" ? "CSS path" : "text"}; ${hint}`);
       }
@@ -201,7 +222,8 @@
     state.scale = Number(recipe.scale) || 1;
     state.frameStyle = recipe.frameStyle || null;
     state.legend = !!recipe.legend;
-    state.options = { keepHeadings: !!(recipe.options && recipe.options.keepHeadings) };
+    state.options = options(recipe.options, warnings);
+    state.crop = PS.crop ? PS.crop.normalize(recipe.crop) : null;
     state.variants = isObj(recipe.variants) ? clone(recipe.variants) : null;
     state.i18n = isObj(recipe.i18n) ? clone(recipe.i18n) : null;
     state.keep = (recipe.keep || []).map((k) => idFor(k, "keep")).filter(Boolean);
@@ -222,7 +244,7 @@
       let a = PS.annotations.sanitize(raw);
       if (!a) continue;
       if (a.anchor && a.anchor.target) {
-        const live = find(a.anchor.target, `annotation ${a.type}`);
+        const live = find(a.anchor.target, `annotation ${a.type}`, a.anchor.ref);
         if (live) a = PS.anchor.reanchor(a, PS.anchor.docRect(live));
         else warnings.push(`annotation ${a.type}: anchor not found, kept at original position` + (translating ? ` in ${lang}; ${hint}` : ""));
       }
@@ -247,6 +269,17 @@
   }
 
   /**
+   * The Crop to essentials plan for a displayed root (null when the state has no crop). Keep rects are measured
+   * on the displayed clone, so hidden (collapsed) elements and neutral values are laid out as rendered.
+   */
+  function cropPlan(root, state, region, warnings = []) {
+    if (!state.crop || !PS.crop) return null;
+    const p = PS.crop.plan(region, PS.crop.measure(root, state.keep || []), state.annotations || [], state.crop);
+    for (const w of p.warnings) warnings.push(`crop: ${w}`);
+    return p;
+  }
+
+  /**
    * Regenerate a screenshot from a recipe in the current page (used by the headless runner).
    * opts: { fetcher, format: 'png'|'svg', style?, styleMode?, lang?, scheme? } → { dataUrl | svg, warnings, width, height }
    * lang: render in this language (see toState). scheme "dark": the border and legend use dark colours.
@@ -264,14 +297,17 @@
     const assets = await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), opts.fetcher);
     await PS.snapshot.collectFontCss(scene, opts.fetcher);
     const region = state.frame || scene.viewport;
+    // Crop notes (nothing to crop, an annotation bridging a gap) are informational: not anchor warnings.
+    const notes = [];
+    const crop = cropPlan(root, state, region, notes);
     const renderOpts = { root, region, scale: state.scale, annotations: state.annotations, assets,
-      frame: PS.render.themedFrame(state.frameStyle, scheme), legend: state.legend, scheme };
+      frame: PS.render.themedFrame(state.frameStyle, scheme), legend: state.legend, scheme, crop };
     if (opts.format === "svg") {
-      return { svg: await PS.render.renderSvg(scene, renderOpts), warnings };
+      return { svg: await PS.render.renderSvg(scene, renderOpts), warnings, notes };
     }
     const out = await PS.render.render(scene, renderOpts);
-    return { dataUrl: out.canvas.toDataURL("image/png"), warnings, width: out.canvas.width, height: out.canvas.height };
+    return { dataUrl: out.canvas.toDataURL("image/png"), warnings, notes, width: out.canvas.width, height: out.canvas.height };
   }
 
-  PS.recipe = { FORMAT, emptyState, applyOps, derive, fromState, toState, run, withVariants, defaultLang };
+  PS.recipe = { FORMAT, emptyState, applyOps, derive, fromState, toState, run, withVariants, defaultLang, options, cropPlan };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

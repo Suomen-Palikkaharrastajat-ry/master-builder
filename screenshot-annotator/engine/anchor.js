@@ -79,14 +79,34 @@
    * opts.names maps a recorded accessible name to a translated one ("Save" → "Tallenna"): tried after the
    * recorded name, before the CSS path.
    */
+  function isRendered(el) {
+    if (!el.getClientRects().length) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.visibility !== "collapse";
+  }
+
+  function pickBest(hits, ref) {
+    if (hits.length <= 1) return hits[0] || null;
+    const shown = hits.filter(isRendered);
+    const pool = shown.length ? shown : hits;
+    if (!ref || pool.length === 1) return pool[0];
+    const dist = (el) => {
+      const r = docRect(el);
+      return Math.hypot(r.x + r.w / 2 - (ref.x + ref.w / 2), r.y + r.h / 2 - (ref.y + ref.h / 2));
+    };
+    return pool.reduce((best, el) => (dist(el) < dist(best) ? el : best));
+  }
+
   function resolveWith(d, opts = {}, root = document) {
     const none = { el: null, via: null };
     if (!d) return none;
     const names = opts.names || null;
     const translated = names && d.name && Object.prototype.hasOwnProperty.call(names, d.name) && typeof names[d.name] === "string"
       ? names[d.name] : null;
-    const byName = (name, withRole) => Array.from(root.querySelectorAll(d.tag))
-      .find((e) => (!withRole || implicitRole(e) === d.role) && accessibleName(e) === name) || null;
+    // Several elements can share a role and name (a "Sign up" link per route or card). Prefer rendered
+    // ones, then the one nearest to where the element was recorded (opts.ref), then document order.
+    const byName = (name, withRole) => pickBest(Array.from(root.querySelectorAll(d.tag))
+      .filter((e) => (!withRole || implicitRole(e) === d.role) && accessibleName(e) === name), opts.ref);
     try {
       if (d.testId) {
         const hit = unique(Array.from(root.querySelectorAll(`[${d.testAttr}="${CSS.escape(d.testId)}"]`)));

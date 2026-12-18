@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Neutral data fixture</title>
+<style>
+  body { margin: 0; font: 16px/1.5 "DejaVu Sans", sans-serif; color: #1f2937; background: #fff; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; }
+  td, th { padding: 2px 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="h404">404</h1>
+  <section id="stats" data-testid="stats">
+    <div class="stat"><span class="stat-value" id="stat-members">1,284</span> members</div>
+    <div class="stat"><span class="stat-value" id="stat-uptime">99.5%</span> uptime</div>
+    <div class="stat"><span class="amount" id="stat-balance">€12,480.50</span></div>
+    <p id="updated">Updated <span class="ago" id="ago">5 minutes ago</span></p>
+  </section>
+
+  <section id="profile" data-testid="profile">
+    <img class="avatar" id="avatar" src="avatar.png" alt="Avatar of Aino Esimerkki" width="40" height="40">
+    <span class="user-name" id="pname">Aino Esimerkki</span>
+    <p id="pmail">aino.esimerkki@example.org</p>
+  </section>
+
+  <table data-testid="orders" id="orders">
+    <thead><tr><th>Date</th><th>Time</th><th>Order</th><th>Member</th><th>Amount</th><th>Items</th><th>When</th></tr></thead>
+    <tbody>
+      <tr><td id="d1">14.11.2026</td><td id="t1">09:12</td><td id="o1">INV-2026-0187</td><td class="author" id="n1">Aino Esimerkki</td><td id="m1">12,50 €</td><td id="c1">214</td><td id="r1">2 h ago</td></tr>
+      <tr><td id="d2">13.11.2026</td><td id="t2">17:40</td><td id="o2">INV-2026-0186</td><td class="author" id="n2">Veikko Testinen</td><td id="m2">7,00 €</td><td id="c2">87</td><td id="r2">yesterday</td></tr>
+      <tr><td id="d3">11.11.2026</td><td id="t3">08:05</td><td id="o3">INV-2026-0185</td><td class="author" id="n3">Kaisa Kuvitelma</td><td id="m3">120,00 €</td><td id="c3">352</td><td id="r3">3 days ago</td></tr>
+    </tbody>
+  </table>
+
+  <ul data-testid="events" id="events">
+    <li id="e1">Sat 7 March 2026 · Library</li>
+    <li id="e2">Thu 2 April 2026 · Club room</li>
+    <li id="e3">2026-04-19T10:00:00Z</li>
+    <li id="e4">March 14, 2026 at 3:05 PM</li>
+  </ul>
+
+  <section lang="fi" id="fi" data-testid="fi">
+    <p id="fi1">la 7.3.2026 klo 18.45</p>
+    <p id="fi2">7. maaliskuuta 2026</p>
+    <p id="fi3">Päivitetty 5 minuuttia sitten</p>
+    <p id="fi4">Ilmoittautuminen (7.3.)</p>
+  </section>
+
+  <footer id="foot">Portal <span class="version" id="ver">v2.14.3</span> · build <span class="build" id="sha">3f9a2c1</span>
+    · <span class="build" id="uuid">550e8400-e29b-41d4-a716-446655440000</span></footer>
+
+  <section id="negatives">
+    <nav class="pagination" id="pager"><a href="#1">1</a> <a href="#2">2</a> <a href="#3">3</a></nav>
+    <p class="step" id="step">Step 2 of 3</p>
+    <p id="steptext">Step 2 of 3</p>
+    <button id="btn">Add 5</button>
+    <h2 id="title">Brick Days 2026</h2>
+    <p id="prose">Runs on Windows 11, COVID-19 safe, top 10 builds and 128 items in stock.</p>
+    <p id="copy">© 2024 Brick Club · member since 2019</p>
+    <label id="lbl">1 table (80 × 160 cm)</label>
+    <p id="keys"><kbd>Ctrl</kbd>+<kbd>1</kbd> and <code>v1.2.3</code></p>
+    <p id="ratio">Version 2.4.1 is out</p>
+    <p id="today">Today's events</p>
+  </section>
+
+  <section id="kept" data-testid="kept">
+    <p id="kdate">1.1.2025</p>
+    <span class="count" id="kcount">77</span>
+  </section>
+
+  <form id="form">
+    <input id="f-date" type="date" value="2026-01-20">
+    <input id="f-count" type="number" value="42">
+    <input id="f-email" type="email" value="veikko.testinen@example.org">
+    <input id="f-name" name="fullname" autocomplete="name" value="Veikko Testinen">
+  </form>
+</main>
+<script>
+  // Live data changes: every volatile value gets a different value, the structure stays.
+  window.mutate = function () {
+    const set = (id, v) => { const el = document.getElementById(id); el.textContent = v; };
+    set("stat-members", "1,301"); set("stat-uptime", "97.2%"); set("stat-balance", "€13,002.75"); set("ago", "1 hour ago");
+    set("pname", "Ilmari Malli"); set("pmail", "ilmari.malli@example.net");
+    document.getElementById("avatar").alt = "Avatar of Ilmari Malli";
+    set("d1", "15.11.2026"); set("t1", "10:44"); set("o1", "INV-2026-0190"); set("n1", "Ilmari Malli"); set("m1", "13,50 €"); set("c1", "216"); set("r1", "5 min ago");
+    set("d2", "14.11.2026"); set("t2", "18:02"); set("o2", "INV-2026-0189"); set("n2", "Liisa Laine"); set("m2", "8,00 €"); set("c2", "91"); set("r2", "2 h ago");
+    set("d3", "12.11.2026"); set("t3", "07:55"); set("o3", "INV-2026-0188"); set("n3", "Pekka Virtanen"); set("m3", "110,00 €"); set("c3", "360"); set("r3", "yesterday");
+    set("e1", "Sun 8 March 2026 · Library"); set("e2", "Fri 3 April 2026 · Club room"); set("e3", "2026-04-20T11:30:00Z"); set("e4", "March 15, 2026 at 4:10 PM");
+    set("fi1", "su 8.3.2026 klo 19.05"); set("fi2", "8. maaliskuuta 2026"); set("fi3", "Päivitetty 2 tuntia sitten"); set("fi4", "Ilmoittautuminen (8.3.)");
+    set("ver", "v2.15.0"); set("sha", "9b1e77d"); set("uuid", "123e4567-e89b-42d3-a456-426614174000");
+    document.getElementById("f-date").value = "2026-02-01";
+    document.getElementById("f-count").value = "57";
+    document.getElementById("f-email").value = "liisa.laine@example.org";
+    document.getElementById("f-name").value = "Liisa Laine";
+  };
+</script>
+</body>
+</html>

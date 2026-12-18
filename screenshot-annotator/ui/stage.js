@@ -52,7 +52,17 @@
     ["mute", "Mute colours", "Greyscale everything except Keep elements"],
     ["focus", "Focus Keep elements", "Blur and fade everything else"],
     ["flat", "Flat", "Remove shadows"],
+    ["neutral", "Neutral data", "Dates, counts, money, IDs and names become fixed demo values"],
+    ["brand", "Brand colours", "Recolour to the club palette, text kept readable (WCAG AA)"],
   ];
+
+  /** Filter options from a team style: Neutral data's base date and the Brand colours palette. */
+  function styleOptions(options, style) {
+    const o = { ...(options || {}) };
+    if (style.neutral && style.neutral.date) o.neutral = { ...(o.neutral || {}), date: style.neutral.date };
+    if (style.theme && Object.keys(style.theme).length) o.brand = { palette: { ...style.theme } };
+    return o;
+  }
 
   const clone = (o) => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
 
@@ -125,6 +135,7 @@
       this.saveAs = settings.saveAs !== false;
       this.state.frameStyle = settings.frameStyle || null;
       if (this.teamStyle && this.teamStyle.legend !== undefined) this.state.legend = this.teamStyle.legend;
+      if (this.teamStyle) this.state.options = styleOptions(this.state.options, this.teamStyle);
       this.state.salt = settings.salt || randomSalt();
       if (!settings.salt) PS.platform.storage.set(SETTINGS_KEY, { ...settings, salt: this.state.salt });
 
@@ -292,7 +303,7 @@
       const dot = this.dockEl.querySelector(".ps-dot");
       if (dot) dot.style.background = this.color;
       const simplify = this.dockEl.querySelector("[data-menu=simplify]");
-      if (simplify) simplify.classList.toggle("ps-has-filters", this.state.filters.length > 0);
+      if (simplify) simplify.classList.toggle("ps-has-filters", this.state.filters.length > 0 || !!this.state.crop);
       const size = this.dockEl.querySelector("[data-size-label]");
       if (size) size.textContent = `${this.state.scale}×`;
       const inStep = !!this._doc.isStep;
@@ -495,6 +506,19 @@
         const r = this._rectOf(el);
         s += `<rect x="${r.x - 2}" y="${r.y - 2}" width="${r.w + 4}" height="${r.h + 4}" fill="none" stroke="#237841" stroke-width="2" stroke-dasharray="5 3"/>`;
         s += `<circle cx="${r.x + r.w}" cy="${r.y}" r="7" fill="#237841"/><path d="M${r.x + r.w - 3},${r.y} l2,2.5 4,-5" stroke="#fff" stroke-width="1.6" fill="none"/>`;
+      }
+      // Crop to essentials: the bands the export cuts out (the stage page itself stays whole).
+      const crop = this._cropPlan();
+      if (crop && crop.cut) {
+        s += `<defs><pattern id="ps-crop-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<rect width="8" height="8" fill="#05131D" fill-opacity=".35"/><line x1="0" y1="0" x2="0" y2="8" stroke="#FAC80A" stroke-opacity=".7" stroke-width="3"/></pattern></defs>`;
+        for (const b of crop.removed) {
+          const h = b.y1 - b.y0;
+          s += `<rect data-crop-band="1" x="${f.x}" y="${b.y0}" width="${f.w}" height="${h}" fill="url(#ps-crop-hatch)"/>`;
+          if (h >= 16) {
+            s += `<text x="${f.x + f.w / 2}" y="${b.y0 + h / 2 + 4}" text-anchor="middle" fill="#FAC80A" font-size="12" font-weight="600" font-family="sans-serif" paint-order="stroke" stroke="#05131D" stroke-width="3">⋯ ${Math.round(h)} px removed</text>`;
+          }
+        }
       }
       // PII scan hits.
       for (const hit of this.hits) {
@@ -1355,6 +1379,11 @@
         return `<h4>Simplify the page</h4>` +
           FILTER_LABELS.map(([id, label, small]) => item(`data-filter="${id}"`, label, small, f.has(id))).join("") +
           item(`data-option="keepHeadings"`, "Keep headings & buttons readable", "Skeleton leaves UI labels as text", !!this.state.options.keepHeadings) +
+          item(`data-neutral-inkeep="1"`, "Neutral data also inside Keep", "Keep elements get demo values too", !!(this.state.options.neutral && this.state.options.neutral.inKeep)) +
+          `<h4>Crop to essentials</h4>` +
+          item(`data-crop="toggle"`, "Crop to essentials", "Cut the space between Keep elements and annotations", !!this.state.crop) +
+          `<div class="ps-row">${[["torn", "Torn edge"], ["dots", "Dots"]].map(([m, l]) =>
+            `<button class="ps-chip" data-crop-marker="${m}" aria-pressed="${!!this.state.crop && this.state.crop.marker === m}">${l}</button>`).join("")}</div>` +
           `<h4>Tips</h4><div class="ps-row" style="color:#9CA3AF">Mark the important part with Keep (K) to exempt it.</div>` +
           item(`data-action="clear-filters"`, "Clear all filters");
       }
@@ -1459,6 +1488,9 @@
         this._refreshMenu();
         return;
       }
+      if (d.neutralInkeep) { this.toggleNeutralInKeep(); this._refreshMenu(); return; }
+      if (d.crop) { this.toggleCrop(); this._refreshMenu(); return; }
+      if (d.cropMarker) { this.setCropMarker(d.cropMarker); this._refreshMenu(); return; }
       if (d.action === "clear-filters") { this.commit("Clear filters", (s) => { s.filters = []; }); this._closeMenu(); return; }
       if (d.scale) { this.commit("Scale", (s) => { s.scale = Number(d.scale); }); this._saveSettings(); this._refreshMenu(); return; }
       if (d.preset) { const [w, h] = d.preset.split("x").map(Number); this.setFrameSize(w, h); this._closeMenu(); return; }
@@ -1548,6 +1580,39 @@
       }
     }
 
+    toggleNeutralInKeep() {
+      this.commit("Neutral data in Keep", (s) => {
+        const n = { ...((s.options && s.options.neutral) || {}) };
+        if (n.inKeep) delete n.inKeep; else n.inKeep = true;
+        s.options = { ...s.options, neutral: n };
+        if (!Object.keys(n).length) delete s.options.neutral;
+      });
+    }
+
+    toggleCrop() {
+      this.commit("Crop to essentials", (s) => { s.crop = s.crop ? null : PS.crop.normalize({}); });
+      if (this.state.crop) {
+        const p = this._cropPlan();
+        if (p && !p.cut) this.toast(p.warnings[0] || "Nothing to crop: no gap between Keep elements and annotations is big enough.", "info", 3500);
+      }
+    }
+
+    setCropMarker(marker) {
+      this.commit("Crop marker", (s) => { s.crop = PS.crop.normalize({ ...(s.crop || {}), marker }); });
+    }
+
+    /** Crop plan of the current state (null when off): Keep rects as displayed in the stage. */
+    _cropPlan(doc = this._doc) {
+      const st = doc.state;
+      if (!st.crop) return null;
+      const rects = doc === this._doc
+        ? st.keep.map((id) => this._displayed(id)).filter(Boolean).map((el) => this._rectOf(el))
+        : null;
+      const region = st.frame || doc.scene.viewport;
+      if (rects) return PS.crop.plan(region, rects, this._displayAnnotationsFor(doc), st.crop);
+      return null;
+    }
+
     setFrame(kind) {
       if (kind === "pick") { this._setTool("frame"); this.toast("Ctrl/⌘+click an element to frame it, or drag a frame.", "info", 3000); return; }
       const vp = { x: this.viewportEl.scrollLeft, y: this.viewportEl.scrollTop, w: this.viewportEl.clientWidth, h: this.viewportEl.clientHeight };
@@ -1610,7 +1675,7 @@
       await this.assetsReady;
       const opts = {
         root: this.displayRoot, region: this._frame(), scale: this.state.scale, annotations: this._displayAnnotationsFor(this._doc),
-        assets: this.assets, frame: this.state.frameStyle, legend: !!this.state.legend,
+        assets: this.assets, frame: this.state.frameStyle, legend: !!this.state.legend, crop: this._cropPlan(),
       };
       if (format === "svg") return PS.render.renderSvg(this.scene, opts);
       try {
@@ -1776,7 +1841,9 @@
       else if (patch.frame === "viewport") frame = vp;
       else if (patch.frame === "full") frame = { x: 0, y: 0, w: this.scene.width, h: this.scene.height };
       this.commit(`Setup: ${preset.name}`, (s) => {
+        const opts = s.options;
         Object.assign(s, JSON.parse(JSON.stringify(patch.state)));
+        if (patch.state.options) s.options = { ...opts, ...patch.state.options }; // keep the neutral/brand options
         if (frame) s.frame = frame;
       });
       this.framePad = patch.pad ?? 16;
@@ -1851,11 +1918,12 @@
       const d = PS.style.toolDefaults(style);
       if (d.calloutSize !== undefined) { this.lastCalloutSize = d.calloutSize; delete d.calloutSize; }
       Object.assign(this, d);
-      if (style.frame || style.legend !== undefined) {
+      if (style.frame || style.legend !== undefined || style.neutral || style.theme) {
         this.commit("Team style", (s) => {
           if (style.frame && style.frame.style !== undefined) s.frameStyle = PS.style.resolveFrameStyle(style.frame.style);
           if (style.frame && style.frame.scale !== undefined) s.scale = style.frame.scale;
           if (style.legend !== undefined) s.legend = style.legend;
+          s.options = styleOptions(s.options, style);
         });
       }
       this._saveSettings();
@@ -1888,7 +1956,7 @@
         calloutSize: this.lastCalloutSize || undefined, calloutColor: this.calloutColor || undefined,
         highlightColor: this.highlightColor || undefined, insetZoom: this.insetZoom, insetShape: this.insetShape,
         insetConnector: this.insetConnector, frameStyle: this.state.frameStyle, scale: this.state.scale, legend: !!this.state.legend,
-        presets: this.presets,
+        presets: this.presets, neutral: this.teamStyle ? this.teamStyle.neutral : undefined, theme: this.teamStyle ? this.teamStyle.theme : undefined,
       });
     }
 
@@ -2286,12 +2354,13 @@
       const scene = step.scene;
       if (!scene._aligned) { PS.snapshot.mountOffscreen(scene)(); scene._aligned = true; }
       const root = PS.recipe.derive(scene, step.state);
+      const crop = opts.thumb ? null : PS.recipe.cropPlan(root, { ...step.state, annotations: this._displayAnnotationsFor(step) }, step.state.frame || scene.viewport);
       await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), this._fetch, this.guide.assets);
       if (scene.fontCss == null) await PS.snapshot.collectFontCss(scene, this._fetch).catch(() => "");
       const out = await PS.render.render(scene, {
         root, region: step.state.frame || scene.viewport, scale: opts.scale || step.state.scale,
         annotations: this._displayAnnotationsFor(step), assets: this.guide.assets,
-        frame: opts.thumb ? null : step.state.frameStyle, legend: !opts.thumb && !!step.state.legend,
+        frame: opts.thumb ? null : step.state.frameStyle, legend: !opts.thumb && !!step.state.legend, crop,
       });
       return out.canvas;
     }

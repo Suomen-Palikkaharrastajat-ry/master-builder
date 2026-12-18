@@ -34,7 +34,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from helpers import LAUNCH_ARGS, ROOT, _Server
+from helpers import LAUNCH_ARGS, ROOT, _Server, decode_png, diff_ratio
 
 sys.path.insert(0, str(ROOT / "site"))
 sys.path.insert(0, str(ROOT / "site" / "tools"))
@@ -443,6 +443,10 @@ class SiteTest(unittest.TestCase):
         page.fill("#su-email", "testi@example.org")
         page.click("#su-submit")
         self.assertIn("signed up for Build night", page.text_content("#su-message"))
+        page.click("[data-route=activity]")
+        page.wait_for_selector("[data-view=activity]", state="visible")
+        self.assertRegex(page.text_content("[data-testid=stat-members] .stat-value"), r"^\d{3}$")
+        self.assertEqual(page.locator("[data-testid=activity-log] .log-row").count(), 6)
         self.assertEqual(self.errors, [])
         self.assertEqual(self.outside, [])
 
@@ -462,6 +466,27 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(left, 0)
         fi.click("#su-submit")
         self.assertIn("sähköpostiosoite", fi.text_content("#su-message"))
+        self.assertEqual(self.errors, [])
+
+    def test_neutral_data_shot_does_not_follow_the_data(self):
+        """The Simplify docs' claim: the activity page's values change with ?seed (like live data), and the same
+        recipe with Neutral data renders the identical image at another seed."""
+        recipes = {n: json.loads((ROOT / f"site/shots/{n}.recipe.json").read_text(encoding="utf-8"))
+                   for n in ("simplify-activity", "simplify-neutral")}
+        self.assertEqual(recipes["simplify-neutral"]["filters"], ["neutral"])
+        out = {}
+        for seed in (1, 2):
+            page = self.open(f"demo/index.html?seed={seed}#/activity")
+            page.wait_for_selector("[data-view=activity]", state="visible")
+            for name, recipe in recipes.items():
+                res = page.evaluate("async (r) => { const o = await Palikkashot.recipe.run(r, {}); return { url: o.dataUrl, w: o.warnings }; }", recipe)
+                self.assertEqual(res["w"], [], name)
+                out[(name, seed)] = decode_png(res["url"])
+            page.close()
+        self.assertGreater(diff_ratio(out[("simplify-activity", 1)], out[("simplify-activity", 2)]), 0.002,
+                           "the seed changes the activity values")
+        self.assertEqual(diff_ratio(out[("simplify-neutral", 1)], out[("simplify-neutral", 2)]), 0.0,
+                         "Neutral data renders the same image whatever the data")
         self.assertEqual(self.errors, [])
 
     def test_demo_follows_dark_mode(self):

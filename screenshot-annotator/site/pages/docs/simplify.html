@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simplify · Palikkashot docs</title>
-<meta name="description" content="Wireframe, skeleton text, placeholders and Keep: screenshots that survive copy and data changes.">
+<meta name="description" content="Wireframe, skeleton text, neutral data, brand colours, crop to essentials and Keep: screenshots that survive copy and data changes.">
 <link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{root}}assets/site.css">
 </head>
@@ -19,14 +19,18 @@
 detail with abstraction, so the shot stays true for longer and the reader looks at what matters.</p>
 
 <h2 class="type-h2" id="filters">Filters</h2>
-<!-- @shot ui-menu-simplify | The Simplify menu listing Wireframe preset, Skeleton text, Lorem text, Placeholder media, Mute colours, Focus Keep elements and Flat -->
+<!-- @shot ui-menu-simplify | The Simplify menu listing the filters, the Keep options and Crop to essentials -->
 <ul>
   <li><strong>Wireframe</strong>: a preset of skeleton text, placeholder media, muted colours and flat surfaces.</li>
   <li><strong>Skeleton text</strong>: each line of text becomes a bar; the layout stays exactly the same.</li>
   <li><strong>Lorem text</strong>: placeholder words of the same length.</li>
   <li><strong>Placeholder media</strong>: images and avatars become neutral boxes.</li>
   <li><strong>Mute colours</strong>, <strong>Focus</strong> (blur and fade everything except Keep elements) and <strong>Flat</strong> (no shadows).</li>
+  <li><strong>Neutral data</strong>: dates, times, counts, amounts, versions, IDs and names become fixed demo values (<a href="#neutral">below</a>).</li>
+  <li><strong>Brand colours</strong>: a third-party interface recoloured to the club palette (<a href="#brand">below</a>).</li>
 </ul>
+<p>Every filter works on the copy in the stage, never on the page itself, and skips the elements marked
+<a href="#keep">Keep</a>. <strong>Crop to essentials</strong> is in the same menu (<a href="#crop">below</a>).</p>
 
 <h2 class="type-h2" id="keep">Keep the part the doc is about</h2>
 <p>Pick <strong>Keep</strong> (<kbd>K</kbd>) and click an element: it stays fully detailed while the rest is
@@ -34,6 +38,52 @@ simplified. <kbd>Shift</kbd>+click picks the parent instead.</p>
 <!-- @shot simplify-original | The members page of the demo as it looks: profile card and the active members table | Original. -->
 <!-- @shot simplify-wireframe | The same members page as a wireframe: the profile card is grey bars and a placeholder avatar, while the members table, marked Keep, is still fully detailed | Wireframe, with the members table marked Keep. -->
 <!-- @shot simplify-skeleton | The same members page with only Skeleton text: colours and pictures stay, every line of text is a grey bar | Skeleton text only. -->
+
+<h2 class="type-h2" id="neutral">Neutral data</h2>
+<p>Live data changes every day: a member count, a balance, "5 minutes ago". <strong>Neutral data</strong> replaces
+each such value with a fixed, plausible one in the same format, so the shot reads like a real page but never
+changes when the data does. A date stays a date in its own format (<code>14.3.2026</code>,
+<code>2026-03-14</code>, <code>Sat 14 March 2026</code>, with the right weekday), an amount keeps its currency,
+separators and number of digits, an order ID keeps its letters and a name stays a name.</p>
+<p>Each value is drawn from its <em>slot</em>: the nearest element with a test id or id, the kind of value
+and its position there. It never comes from the live value, so the original cannot be read back from the
+shot. Dates start from 14 March 2026 (a team style file can set another day with <code>"neutral": { "date":
+"2026-06-01" }</code>) and a list keeps its order, newest first or oldest first.</p>
+<div class="pair">
+<!-- @shot simplify-activity | The demo's activity dashboard with live-looking values: member count, sets, account balance, uptime, six recent activities with times, names, invoice numbers and amounts, the next event date and the portal version | The activity page, as it looks today. -->
+<!-- @shot simplify-neutral | The same dashboard with Neutral data: every number, time, name, invoice number, amount, date and version replaced by a demo value in the same format | <em>Neutral data</em>: the same image tomorrow. -->
+</div>
+<p>What stays as it is: buttons, labels, table headers, navigation, code, headings (<code>404</code>,
+<code>Brick Days 2026</code>), a year alone (<code>member since 2019</code>), steps such as <code>Step 2 of 3</code>,
+and numbers inside running text. Keep elements stay exact too, unless you tick <strong>Neutral data also inside
+Keep</strong>. Values are replaced, not boxes: a column that sizes itself to the live text keeps the live width,
+so fixed layouts give identical shots. Neutral data makes shots stable; it is not a privacy tool. For personal data
+use <a href="privacy.html">Fake all or Redact</a>.</p>
+
+<h2 class="type-h2" id="crop">Crop to essentials</h2>
+<p><strong>Crop to essentials</strong> cuts the space between the parts a doc is about: the Keep elements
+and every annotation, redactions included. A gap taller than 48&nbsp;px is cut out of the exported image and
+replaced by a torn edge or three dots, and the space above the first and below the last part goes too. The stage
+shows the bands it will cut as hatched areas; the page itself stays whole while you work.</p>
+<p>The cut happens to the finished pixels, after redactions are burned in, and never runs through an annotation
+or a redaction, so callouts stay next to their content and a redaction is never half shown. PNG, SVG and recipes
+all give the same, shorter image.</p>
+<div class="pair">
+<!-- @shot simplify-activity | The full activity dashboard, from the totals through the recent activity and the next event to the version line | The full page. -->
+<!-- @shot simplify-crop | The same dashboard cropped to essentials: the title and totals, a torn edge, then the version line with a numbered callout | Keep on the totals and the version line, then <em>Crop to essentials</em>. -->
+</div>
+
+<h2 class="type-h2" id="brand">Brand colours</h2>
+<p><strong>Brand colours</strong> recolours a third-party interface to the club palette so it sits well in the
+docs. Greys map by lightness to the neutral scale; colours map by hue to the brand dark, yellow, red and green,
+so an error stays red and a success stays green. Every text is checked against its background afterwards and gets
+a darker or lighter palette colour where needed, so it meets WCAG AA contrast. Pictures keep their own colours and
+Keep elements keep theirs. A team style file can set its own palette with a <code>theme</code> key (see
+<a href="styles.html">Team styles</a>).</p>
+<div class="pair">
+<!-- @shot simplify-activity | The activity dashboard in its own violet, teal, orange and blue colours | The third-party colours. -->
+<!-- @shot simplify-brand | The same dashboard in the club palette: dark brand tiles and a red account tile, dark text, while the next event card, marked Keep, keeps its violet date | <em>Brand colours</em>, with the next event marked Keep. -->
+</div>
 
 <h2 class="type-h2" id="edit">Hide and edit</h2>
 <p><strong>Hide</strong> (<kbd>D</kbd>) removes an element from the shot, for example a cookie banner or, in these

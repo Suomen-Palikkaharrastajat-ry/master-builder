@@ -70,7 +70,7 @@
         "target": {
           "tag": "span",
           "name": "4",
-          "css": "#main > section:nth-of-type(1) > article:nth-of-type(2) > h2 > span"
+          "css": "#main > section:nth-of-type(1) > article:nth-of-type(2) > h2 > span:nth-of-type(2)"
         },
         "ref": {
           "x": 508.0625,

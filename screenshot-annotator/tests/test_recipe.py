@@ -87,3 +87,25 @@ class RecipeTest(BrowserCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AmbiguousAnchorTest(BrowserCase):
+    """Several elements with the same role and name: replay must not pick a hidden or distant one."""
+
+    def test_prefers_rendered_then_nearest_to_recorded_position(self):
+        self.load()
+        r = self.js("""() => {
+          const mk = (style) => { const a = document.createElement('button'); a.textContent = 'Join now';
+            a.style.cssText = 'position:absolute;' + style; document.body.appendChild(a); return a; };
+          const hidden = mk('left:10px;top:10px;display:none');
+          const far = mk('left:20px;top:2000px');
+          const near = mk('left:600px;top:300px');
+          const d = { tag: 'button', role: 'button', name: 'Join now' };
+          const A = Palikkashot.anchor;
+          const noRef = A.resolveWith(d).el;
+          const withRef = A.resolveWith(d, { ref: { x: 590, y: 290, w: 80, h: 30 } }).el;
+          return { noRef: noRef === far, notHidden: noRef !== hidden, withRef: withRef === near };
+        }""")
+        self.assertTrue(r["notHidden"], "a hidden duplicate must never win")
+        self.assertTrue(r["noRef"], "without a recorded position: first rendered match")
+        self.assertTrue(r["withRef"], "with a recorded position: the nearest rendered match")

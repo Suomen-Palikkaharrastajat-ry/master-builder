@@ -33,6 +33,7 @@
     <a href="#/events" data-route="events" data-i18n="events">Events</a>
     <a href="#/signup" data-route="signup" data-i18n="nav-signup">Event sign-up</a>
     <a href="#/settings" data-route="settings" data-i18n="settings">Settings</a>
+    <a href="#/activity" data-route="activity" data-i18n="activity">Activity</a>
   </nav>
 
   <main id="main" class="app-main" tabindex="-1">
@@ -150,6 +151,36 @@
         </div>
         <p class="form-message" id="st-message" role="status" hidden></p>
       </form>
+    </section>
+    <!-- A dashboard in a third-party look (its own colours), with values that change all the time. ?seed=N picks
+         other values (the docs show Neutral data keeping the shot identical); without a seed they are fixed.
+         Fixed-width tracks: the layout never depends on how wide a value is. -->
+    <section data-view="activity" aria-labelledby="activity-title" hidden>
+      <h1 id="activity-title" class="type-h1" data-i18n="activity">Activity</h1>
+      <div class="stats" data-testid="activity-stats">
+        <div class="stat stat-a" data-testid="stat-members"><p class="stat-label" data-i18n="st-members">Members</p><p class="stat-value" data-v="members"></p></div>
+        <div class="stat stat-b" data-testid="stat-sets"><p class="stat-label" data-i18n="st-sets">Sets catalogued</p><p class="stat-value" data-v="sets"></p></div>
+        <div class="stat stat-c" data-testid="stat-balance"><p class="stat-label" data-i18n="st-balance">Club account</p><p class="stat-value amount" data-v="balance"></p></div>
+        <div class="stat stat-d" data-testid="stat-uptime"><p class="stat-label" data-i18n="st-uptime">Portal uptime</p><p class="stat-value" data-v="uptime"></p></div>
+      </div>
+      <article class="panel tp-panel" data-testid="activity-log">
+        <h2 class="type-h4"><span data-i18n="recent">Recent activity</span> <span class="tag tag-live" data-i18n="live">Live</span></h2>
+        <ol class="log">
+          <li class="log-row" data-testid="log-row-0"><span class="log-when" data-v="ago-0"></span><span class="log-who"><span class="user-name" data-v="who-0"></span></span><span class="log-what" data-v="what-0"></span><span class="log-ref" data-v="ref-0"></span><span class="log-amount" data-v="amount-0"></span></li>
+          <li class="log-row" data-testid="log-row-1"><span class="log-when" data-v="ago-1"></span><span class="log-who"><span class="user-name" data-v="who-1"></span></span><span class="log-what" data-v="what-1"></span><span class="log-ref" data-v="ref-1"></span><span class="log-amount" data-v="amount-1"></span></li>
+          <li class="log-row" data-testid="log-row-2"><span class="log-when" data-v="ago-2"></span><span class="log-who"><span class="user-name" data-v="who-2"></span></span><span class="log-what" data-v="what-2"></span><span class="log-ref" data-v="ref-2"></span><span class="log-amount" data-v="amount-2"></span></li>
+          <li class="log-row" data-testid="log-row-3"><span class="log-when" data-v="ago-3"></span><span class="log-who"><span class="user-name" data-v="who-3"></span></span><span class="log-what" data-v="what-3"></span><span class="log-ref" data-v="ref-3"></span><span class="log-amount" data-v="amount-3"></span></li>
+          <li class="log-row" data-testid="log-row-4"><span class="log-when" data-v="ago-4"></span><span class="log-who"><span class="user-name" data-v="who-4"></span></span><span class="log-what" data-v="what-4"></span><span class="log-ref" data-v="ref-4"></span><span class="log-amount" data-v="amount-4"></span></li>
+          <li class="log-row" data-testid="log-row-5"><span class="log-when" data-v="ago-5"></span><span class="log-who"><span class="user-name" data-v="who-5"></span></span><span class="log-what" data-v="what-5"></span><span class="log-ref" data-v="ref-5"></span><span class="log-amount" data-v="amount-5"></span></li>
+        </ol>
+      </article>
+      <article class="panel tp-panel next-event" data-testid="activity-next">
+        <p class="type-overline" data-i18n="next-event">Next event</p>
+        <p class="next-date" data-v="next"></p>
+        <p class="next-title" data-i18n="ev1-title">Brick Days 2026</p>
+        <p><span class="tag tag-warn" data-i18n="filling">Filling up</span> <a class="btn tp-btn" href="#/signup" data-i18n="sign-up" data-testid="activity-signup">Sign up</a></p>
+      </article>
+      <footer class="activity-foot" data-testid="activity-footer"><span data-i18n="portal">Portal</span> <span class="version" data-v="version"></span> · build <span class="build" data-v="build"></span> · <span data-i18n="synced">synced</span> <span class="timestamp" data-v="synced"></span></footer>
     </section>
   </main>
 </div>

@@ -21,9 +21,22 @@ so the live page is never modified.
   element like other annotations, and the bubble keeps its offset. At most 8 per shot.
 - **Simplify**: turn detail into abstraction, so a screenshot does not go stale with every
   copy or data change. The filters are *Wireframe* (preset), *Skeleton text* (each line becomes a
-  bar and the layout is kept), *Lorem text*, *Placeholder media*, *Mute*, *Focus* and *Flat*.
-  Elements marked with **Keep (K)** stay fully detailed, so you can wireframe everything except
-  the widget the doc is about.
+  bar and the layout is kept), *Lorem text*, *Placeholder media*, *Mute*, *Focus*, *Flat*,
+  *Neutral data* and *Brand colours*. Elements marked with **Keep (K)** stay fully detailed, so you
+  can wireframe everything except the widget the doc is about.
+  - *Neutral data* (`engine/neutral.js`) replaces volatile values (dates and times in en/fi/ISO formats,
+    relative times, counts, amounts, versions, hashes, IDs, names, emails, phones, avatars) with fixed demo
+    values in the same format. Each value is seeded by its slot (nearest test id/id, kind of value, position
+    there), never by the live value, so the shot does not change when the data does. Buttons, labels,
+    headings, navigation, code, years and numbers in running text stay. Base date 2026-03-14
+    (`options.neutral.date`, or `neutral.date` in a team style); *also inside Keep* is `options.neutral.inKeep`.
+  - *Brand colours* (`engine/brand.js`) maps every inlined colour to the club palette (greys by lightness, colours
+    by hue: brand dark, yellow, red, green), then gives each text WCAG AA contrast. Images and Keep elements keep
+    their colours. A team style's `theme` sets another palette (`options.brand.palette` in a recipe).
+  - *Crop to essentials* (`engine/crop.js`, recipe field `crop: { gap, pad, marker, edges }`) cuts horizontal
+    bands between the Keep elements and annotations (redactions included) out of the rendered image, with a
+    torn-edge or dots marker. It runs after redactions are burned in and never cuts through an annotation; the
+    stage shows the bands as a hatched preview.
 - **Privacy**:
   - *Find personal data* detects emails, phone numbers, Finnish HETU (checksum-validated), IBAN
     (mod-97), card numbers (Luhn), IPs, URLs with tokens, sensitive form fields, and names in
@@ -97,6 +110,7 @@ That is useful in CI to notice that a doc screenshot needs attention.
 |---|---|---|
 | Colours, stroke width, step and text size, text background, inset shape and connector, border (`frameStyle`), scale, legend | filled in where the recipe leaves them out (recipe values win; an explicit `"frameStyle": null` is a value) | the style wins |
 | Inset zoom | filled in where missing | the recipe's zoom stays |
+| Neutral data base date (`neutral.date`), Brand colours palette (`theme`) | filled in where the recipe leaves them out | the style wins |
 | Positions, text, numbers, labels, anchors, frame, filters, privacy operations | never changed | never changed |
 | Redaction styles | never changed | never changed |
 
@@ -247,7 +261,7 @@ served on port 1234:
 
 | Path | Purpose |
 |---|---|
-| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `recipe` |
+| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `neutral` (volatile values → demo values), `brand` (palette + contrast), `crop` (crop to essentials), `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `recipe` |
 | `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), its CSS (`styles.js`), the guide recorder (`recorder.js`) and panel (`guide-panel.js`), icons, content entry (`main.js`) |
 | `background.js` `CONTENT_FILES` | The one list of content scripts in load order. The tests and the runner read it |
 | `platform.js` | The only content-side file that touches `chrome.*`/`browser.*`; falls back to web APIs in tests |

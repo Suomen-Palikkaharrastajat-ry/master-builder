@@ -1,0 +1,108 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html?seed=1#/activity",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 344,
+    "y": 109,
+    "w": 800,
+    "h": 744.1875,
+    "target": {
+      "tag": "main",
+      "id": "main",
+      "role": "main",
+      "name": "Members Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@ex",
+      "css": "#main"
+    },
+    "pad": 8,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": true,
+  "filters": [],
+  "crop": {
+    "gap": 48,
+    "pad": 16,
+    "marker": "torn",
+    "edges": true
+  },
+  "keep": [
+    {
+      "tag": "h1",
+      "id": "activity-title",
+      "role": "heading",
+      "name": "Activity",
+      "css": "#activity-title"
+    },
+    {
+      "tag": "div",
+      "testAttr": "data-testid",
+      "testId": "activity-stats",
+      "name": "Members131 Sets catalogued4,697 Club account€2,848.98 Portal uptime99.0%",
+      "css": "#main > section:nth-of-type(5) > div"
+    },
+    {
+      "tag": "footer",
+      "testAttr": "data-testid",
+      "testId": "activity-footer",
+      "name": "Portal v2.15.5 · build 2314d8d · synced 2026-03-13 16:23",
+      "css": "#main > section:nth-of-type(5) > footer"
+    }
+  ],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "callout",
+      "cx": 719.9940754019487,
+      "cy": 818.6875,
+      "number": 1,
+      "r": 26,
+      "color": "#FAC80A",
+      "label": "Kept: the version line, right below the totals",
+      "anchor": {
+        "target": {
+          "tag": "span",
+          "name": "2026-03-13 16:23",
+          "css": "#main > section:nth-of-type(5) > footer > span:nth-of-type(5)"
+        },
+        "ref": {
+          "x": 579.453125,
+          "y": 810.6875,
+          "w": 110.265625,
+          "h": 16
+        },
+        "mode": "pin"
+      }
+    }
+  ]
+}

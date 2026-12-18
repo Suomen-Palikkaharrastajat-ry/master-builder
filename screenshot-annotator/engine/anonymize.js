@@ -148,8 +148,8 @@
    * Draw candidates until one is no longer than the original: snapshots keep element sizes, so a
    * longer fake would wrap or overflow into neighbouring content. Falls back to the shortest draw.
    */
-  function fitting(original, draw, fallback) {
-    const max = String(original).trim().length;
+  function fitting(original, draw, fallback, maxLen) {
+    const max = maxLen ?? String(original).trim().length;
     let best = null;
     for (let i = 0; i < 16; i++) {
       const c = draw();
@@ -175,7 +175,14 @@
 
   /** Deterministic replacement for `value` of the given kind. */
   function fake(value, kind, salt = "") {
-    const rand = PS.prng(`${salt}|${kind}|${value}`);
+    return fakeWith(value, kind, PS.prng(`${salt}|${kind}|${value}`));
+  }
+
+  /**
+   * A replacement of `kind` drawn from `rand`. `maxLen` caps the length (default: the original's), so a caller
+   * that seeds by slot instead of by value (neutral data) can keep the size coarse.
+   */
+  function fakeWith(value, kind, rand, maxLen) {
     switch (kind) {
       case "empty": return value;
       case "email": return fitting(value, () => {
@@ -184,10 +191,10 @@
         return rand() < 0.5 ? `${f}.${l}@example.com` : `${f[0]}.${l}@example.com`;
       }, (v) => {
         // Too short for example.com: use the reserved .test TLD (RFC 6761), trimmed to fit.
-        const room = Math.max(1, String(value).trim().length - 7);
+        const room = Math.max(1, (maxLen ?? String(value).trim().length) - 7);
         return `${v[0] || "x"}@${"example".slice(0, room)}.test`;
-      });
-      case "name": return fitting(value, () => fakeName(rand, value));
+      }, maxLen);
+      case "name": return fitting(value, () => fakeName(rand, value), null, maxLen);
       case "phone": {
         // Keep the country code / leading zero so the number still reads as local.
         const keep = (/^\s*(?:\+\d{1,3}[ -]?|0)/.exec(value) || [""])[0].length;
@@ -200,7 +207,7 @@
       case "ipv6": return `2001:db8::${Math.floor(rand() * 0xffff).toString(16)}`;
       case "url-secret": return value.replace(/([?&](?:token|key|secret|sig|signature|auth|code|session|sid)=)[^&\s]+/gi, "$1REDACTED");
       case "password": return "••••••••"; // fixed length: never reveal the real length
-      case "address": return fitting(value, () => `${PS.pick(rand, STREETS)} ${1 + Math.floor(rand() * 40)}, ${PS.pick(rand, CITIES)}`);
+      case "address": return fitting(value, () => `${PS.pick(rand, STREETS)} ${1 + Math.floor(rand() * 40)}, ${PS.pick(rand, CITIES)}`, null, maxLen);
       case "date":
       case "number": return scrambleShape(value, rand);
       default: return scrambleShape(value, rand);
@@ -230,5 +237,5 @@
     return { text: out + text.slice(pos), hits };
   }
 
-  PS.anonymize = { detect, classify, fake, lorem, anonymizeText, isValidHetu, isValidIban, luhn };
+  PS.anonymize = { detect, classify, fake, fakeWith, lorem, anonymizeText, isValidHetu, isValidIban, luhn };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));
