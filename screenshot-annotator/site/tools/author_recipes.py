@@ -34,7 +34,7 @@ OUT_STYLED = common.SITE_SRC / "shots-styled"
 LAUNCHER = "[data-testid=demo-launcher]"
 FRAME = "shadow"
 
-# Each spec: route, frame (selector + padding), filters, keep, ops and annotations.
+# Each spec: route (+ optional query), frame (selector + padding), filters, keep, crop, ops and annotations.
 # Annotation placement: `sel` is the anchor element; see BUILD below for `at`, `pad`, `dx`/`dy`.
 SPECS: dict[str, dict] = {
     "annotate-events": {
@@ -115,6 +115,25 @@ SPECS: dict[str, dict] = {
                      "lang": {"mode": "query", "param": "lang"}},
         "i18n": {"fi": {"text": {"ann-1": "Valitse tapahtuma", "ann-2": "Koko nimesi", "ann-3": "Lähetä ilmoittautuminen"},
                         "names": {}}},
+    },
+    # The activity dashboard at ?seed=1 (its values change with the seed, like live data): the original, then
+    # Neutral data, Crop to essentials and Brand colours. test_site renders simplify-neutral at two seeds.
+    "simplify-activity": {"route": "activity", "query": "seed=1", "frame": ["#main", 8]},
+    "simplify-neutral": {"route": "activity", "query": "seed=1", "frame": ["#main", 8], "filters": ["neutral"]},
+    "simplify-crop": {
+        "route": "activity", "query": "seed=1", "frame": ["#main", 8], "legend": True,
+        "keep": ["#activity-title", "[data-testid=activity-stats]", "[data-testid=activity-footer]"],
+        "crop": {"gap": 48, "pad": 16, "marker": "torn", "edges": True},
+        "annotations": [{"type": "callout", "sel": "[data-testid=activity-footer] .timestamp", "at": "right", "number": 1,
+                         "label": "Kept: the version line, right below the totals"}],
+    },
+    "simplify-brand": {
+        "route": "activity", "query": "seed=1", "frame": ["#main", 8], "filters": ["brand"], "legend": True,
+        "keep": ["[data-testid=activity-next]"],
+        # Right of the card's button so the callout stays inside the frame (the card is at its left edge). The
+        # button has a test id: anchored by role+name it would match the first "Sign up" link on another route.
+        "annotations": [{"type": "callout", "sel": "[data-testid=activity-signup]", "at": "right", "number": 1,
+                         "label": "Marked Keep: original colours"}],
     },
     "guides-legend": {
         "route": "signup", "frame": ["#signup-form", 56], "legend": True,
@@ -205,6 +224,7 @@ BUILD = """([spec, meta]) => {
     options: { keepHeadings: false },
     ...(styled ? {} : { legend: !!spec.legend }),
     filters: spec.filters || [],
+    ...(spec.crop ? { crop: spec.crop } : {}),
     keep: (spec.keep || []).map((s) => PS.anchor.describe(el(s))),
     ops,
     annotations,
@@ -234,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
             # Every docs shot hides the demo's launcher pill: the docs use Hide (D) too.
             spec["ops"] = [{"op": "hide", "sel": LAUNCHER}] + list(spec.get("ops", []))
             page = common.new_page(browser, base)
-            path = f"/demo/index.html#/{spec['route']}"
+            path = f"/demo/index.html{'?' + spec['query'] if spec.get('query') else ''}#/{spec['route']}"
             common.goto(page, base + path)
             meta = {"url": common.RECIPE_ORIGIN + path, "frameStyle": FRAME_STYLE, "salt": common.SALT}
             recipe = page.evaluate(BUILD, [spec, meta])

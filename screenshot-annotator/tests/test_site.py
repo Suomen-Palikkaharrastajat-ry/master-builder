@@ -34,7 +34,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from helpers import LAUNCH_ARGS, ROOT, _Server
+from helpers import LAUNCH_ARGS, ROOT, _Server, decode_png, diff_ratio, fixture_png
 
 sys.path.insert(0, str(ROOT / "site"))
 sys.path.insert(0, str(ROOT / "site" / "tools"))
@@ -44,7 +44,7 @@ import variants as V  # noqa: E402  (runner/variants.py: images per recipe; help
 
 PREFIX = "/master-builder/"
 DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "styles", "shortcuts"]
-PAGES = ["index.html", "demo/index.html"] + [f"docs/{d}.html" for d in DOCS]
+PAGES = ["index.html", "demo/index.html", "demo/image.html"] + [f"docs/{d}.html" for d in DOCS]
 FULL = os.environ.get("PS_SITE_FULL") == "1"
 # Visible elements (not the frame's element, its ancestors or descendants, nor hidden by the recipe) whose box
 # intersects the recipe's resolved frame. Returns their CSS paths.
@@ -170,9 +170,42 @@ class SiteBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(build.BuildError, "spare.png"):
                 shots.copy_used(Path(tmp) / "out")
 
+    def test_docs_shot_can_be_an_animated_gif(self):
+        page = "<!-- @shot anim | An animated guide -->"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "anim.gif").write_bytes(b"GIF89a" + (560).to_bytes(2, "little") + (391).to_bytes(2, "little") + b"\xf7\0\0")
+            shots = build.Shots(Path(tmp))
+            out = build.render_page_text(page, Path("docs/x.html"), {}, shots)
+            self.assertIn('<img src="../docs/img/anim.gif" alt="An animated guide" width="560" height="391"', out)
+            shots.copy_used(Path(tmp) / "out")
+            self.assertTrue((Path(tmp) / "out/docs/img/anim.gif").is_file())
+            (Path(tmp) / "spare.gif").write_bytes(b"GIF89a")
+            with self.assertRaisesRegex(build.BuildError, "spare.gif"):
+                build.Shots(Path(tmp)).copy_used(Path(tmp) / "out2")
+            (Path(tmp) / "bad.gif").write_bytes(b"\x89PNG\r\n\x1a\n")
+            with self.assertRaisesRegex(build.BuildError, "not a GIF"):
+                build.render_page_text("<!-- @shot bad | Not really a GIF -->", Path("docs/x.html"), {}, build.Shots(Path(tmp)))
+
     def test_demo_loads_content_scripts_in_extension_order(self):
         from extension_files import content_files
         self.assertEqual(build.demo_scripts(), [f for f in content_files() if f != "ui/main.js"])
+
+    def test_editor_page_loads_content_scripts_in_extension_order(self):
+        """editor.html is packaged as is (no build step), so its static script list must follow CONTENT_FILES."""
+        from extension_files import content_files
+        text = (ROOT / "editor.html").read_text(encoding="utf-8")
+        scripts = re.findall(r'<script src="([^"]+)"', text)
+        self.assertEqual(scripts, [f for f in content_files() if f != "ui/main.js"] + ["ui/editor.js"])
+        self.assertNotRegex(text, r"<script(?![^>]*\bsrc=)", "no inline scripts in an extension page")
+        self.assertNotRegex(text, r"\son[a-z]+=", "no inline event handlers in an extension page")
+        self.assertEqual(build.EDITOR_FILES, ["ui/editor.js", "ui/editor.css"])
+        self.assertIn('href="ui/editor.css"', text)
+
+    def test_annotate_docs_show_the_image_editor(self):
+        text = (ROOT / "site/pages/docs/annotate.html").read_text(encoding="utf-8")
+        self.assertRegex(text, r"<!-- @shot ui-image-editor \| ")
+        self.assertIn('id="image"', text)
+        self.assertIn("ui-image-editor.png", (ROOT / "site/tools/shots.py").read_text(encoding="utf-8"))
 
 
 class SiteTest(unittest.TestCase):
@@ -292,7 +325,7 @@ class SiteTest(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 self.assertIn("manifest.json", z.namelist(), "manifest.json must be at the root (Load unpacked)")
                 self.assertEqual(json.loads(z.read("manifest.json"))["version"], version)
-                for f in build.demo_scripts() + ["background.js", "ui/main.js"]:
+                for f in build.demo_scripts() + build.EDITOR_FILES + ["background.js", "ui/main.js", "editor.html"]:
                     self.assertIn(f, z.namelist())
         status, sums, _ = fetch(self.base + "download/SHA256SUMS")
         self.assertEqual(status, 200)
@@ -401,6 +434,10 @@ class SiteTest(unittest.TestCase):
             self.assertEqual(sorted(shots_on_page), sorted(["variants-signup", "variants-signup.dark",
                                                                 "variants-signup.fi", "variants-signup.fi.dark"]))
             page.close()
+            status, gif, _ = fetch(self.base + "docs/img/guide-animation.gif")
+            self.assertEqual(status, 200)
+            self.assertEqual(gif[:6], b"GIF89a")
+            self.assertLess(len(gif), 400 * 1024, "guide-animation.gif must stay under 400 KB")
             for doc, snippet in [("recipes", "drift-summary.md"), ("guides", "guide-example.md")]:
                 page = self.open(f"docs/{doc}.html")
                 self.assertGreater(len(page.text_content(f'pre[data-snippet="{snippet}"]') or ""), 40, snippet)
@@ -443,6 +480,10 @@ class SiteTest(unittest.TestCase):
         page.fill("#su-email", "testi@example.org")
         page.click("#su-submit")
         self.assertIn("signed up for Build night", page.text_content("#su-message"))
+        page.click("[data-route=activity]")
+        page.wait_for_selector("[data-view=activity]", state="visible")
+        self.assertRegex(page.text_content("[data-testid=stat-members] .stat-value"), r"^\d{3}$")
+        self.assertEqual(page.locator("[data-testid=activity-log] .log-row").count(), 6)
         self.assertEqual(self.errors, [])
         self.assertEqual(self.outside, [])
 
@@ -464,6 +505,27 @@ class SiteTest(unittest.TestCase):
         self.assertIn("sähköpostiosoite", fi.text_content("#su-message"))
         self.assertEqual(self.errors, [])
 
+    def test_neutral_data_shot_does_not_follow_the_data(self):
+        """The Simplify docs' claim: the activity page's values change with ?seed (like live data), and the same
+        recipe with Neutral data renders the identical image at another seed."""
+        recipes = {n: json.loads((ROOT / f"site/shots/{n}.recipe.json").read_text(encoding="utf-8"))
+                   for n in ("simplify-activity", "simplify-neutral")}
+        self.assertEqual(recipes["simplify-neutral"]["filters"], ["neutral"])
+        out = {}
+        for seed in (1, 2):
+            page = self.open(f"demo/index.html?seed={seed}#/activity")
+            page.wait_for_selector("[data-view=activity]", state="visible")
+            for name, recipe in recipes.items():
+                res = page.evaluate("async (r) => { const o = await Palikkashot.recipe.run(r, {}); return { url: o.dataUrl, w: o.warnings }; }", recipe)
+                self.assertEqual(res["w"], [], name)
+                out[(name, seed)] = decode_png(res["url"])
+            page.close()
+        self.assertGreater(diff_ratio(out[("simplify-activity", 1)], out[("simplify-activity", 2)]), 0.002,
+                           "the seed changes the activity values")
+        self.assertEqual(diff_ratio(out[("simplify-neutral", 1)], out[("simplify-neutral", 2)]), 0.0,
+                         "Neutral data renders the same image whatever the data")
+        self.assertEqual(self.errors, [])
+
     def test_demo_follows_dark_mode(self):
         lum = """() => { const m = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number);
                          return (m[0] + m[1] + m[2]) / (3 * 255); }"""
@@ -475,6 +537,29 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(page.evaluate("getComputedStyle(document.getElementById('su-submit')).color"), "rgb(5, 19, 29)")
         self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('label[for=su-name]')).color"), "rgb(249, 250, 251)")
         self.assertEqual(self.errors, [])
+
+    def test_web_image_editor_works_offline(self):
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.base))
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+        page = self.open("demo/image.html")
+        self.assertIn("Your image never leaves the browser", page.text_content("main"))
+        self.assertFalse(page.evaluate("Palikkashot.platform.isExtension"))
+        page.set_input_files("[data-ps-file]", files=[{"name": "shot.png", "mimeType": "image/png", "buffer": fixture_png()}])
+        page.wait_for_selector("#palikkashot-host .ps-dock")
+        with page.expect_download() as dl:
+            page.keyboard.press("Control+s")
+        self.assertTrue(dl.value.suggested_filename.startswith("shot-"), dl.value.suggested_filename)
+        with open(dl.value.path(), "rb") as fh:
+            self.assertEqual(decode_png(fh.read())[:2], (400, 300))
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#palikkashot-host", state="detached")
+        self.assertTrue(page.is_visible("[data-ps-drop]"))
+        # The demo and the landing page link to it.
+        for path in ("demo/index.html", "index.html"):
+            status, body, _ = fetch(self.base + path)
+            self.assertIn('image.html"', body.decode("utf-8"), path)
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
 
     def test_demo_opens_palikkashot_without_the_extension(self):
         origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.base))

@@ -34,8 +34,13 @@ class LayoutTest(unittest.TestCase):
         for f in CONTENT_FILES:
             self.assertTrue((ROOT / f).is_file(), f"listed but missing: {f}")
         listed = set(CONTENT_FILES)
+        # The image editor's drop-zone script runs only in editor.html and demo/image.html, never in a page.
+        page_only = {"ui/editor.js"}
+        self.assertTrue(page_only.isdisjoint(listed))
         for sub in ("engine", "ui"):
             for path in sorted((ROOT / sub).glob("*.js")):
+                if f"{sub}/{path.name}" in page_only:
+                    continue
                 self.assertIn(f"{sub}/{path.name}", listed, f"{sub}/{path.name} is not in background.js CONTENT_FILES")
         self.assertEqual(palikkashot_run.ENGINE, ENGINE_FILES)
         self.assertEqual(CONTENT_FILES[-1], "ui/main.js")

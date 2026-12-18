@@ -9,6 +9,12 @@
  * so text stays crisp) and burn every redaction that touches the source into those pixels too, so a
  * magnifier can never show what a redaction hides. Layers: page → redactions → inset connectors →
  * inset pixels → all other annotations.
+ *
+ * An image scene (image.js: a pasted, dropped or picked image) has no markup: its decoded pixels are drawn
+ * directly, so at scale = density the output is a pixel-exact copy, with everything else unchanged.
+ *
+ * Crop to essentials (crop.js) cuts horizontal bands out of the page pixels after the redactions are burned
+ * in, then draws the annotations moved with their segments: a cut only ever removes pixels.
  */
 "use strict";
 
@@ -26,6 +32,11 @@
       img.onerror = () => reject(new Error("Could not load rendered SVG image"));
       img.src = src;
     });
+  }
+
+  /** An image scene (image.js) renders its decoded pixels instead of serialized markup. */
+  function isImage(scene) {
+    return !!(PS.image && PS.image.isImageScene(scene));
   }
 
   function svgDataUrl(markup) {
@@ -116,8 +127,19 @@
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = opts.background || scene.background || "#ffffff";
     ctx.fillRect(0, 0, pw, ph);
-    const img = await loadImage(svgDataUrl(sceneSvg(opts.xml, scene, region, scale, opts.fontCss ?? scene.fontCss)));
-    ctx.drawImage(img, 0, 0, pw, ph);
+    if (isImage(scene)) {
+      // An image scene (image.js): draw the decoded pixels directly. At scale = density this is a 1:1 copy.
+      // Natural size / scene size rather than the density: an odd pixel size rounds the scene size, and the
+      // source rect must stay inside the image (no blank edge).
+      const im = scene.image;
+      const kx = im.naturalWidth / scene.width, ky = im.naturalHeight / scene.height;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(im.el, region.x * kx, region.y * ky, region.w * kx, region.h * ky, 0, 0, pw, ph);
+    } else {
+      const img = await loadImage(svgDataUrl(sceneSvg(opts.xml, scene, region, scale, opts.fontCss ?? scene.fontCss)));
+      ctx.drawImage(img, 0, 0, pw, ph);
+    }
     const sx = pw / region.w, sy = ph / region.h;
     const toPx = (r) => ({ x: (r.x - region.x) * sx, y: (r.y - region.y) * sy, w: r.w * sx, h: r.h * sy });
     const touching = (opts.redactions || []).filter((a) => PS.rectsIntersect(a, region));
@@ -176,36 +198,41 @@
   async function render(scene, opts = {}) {
     const region = normalizeRegion(opts.region || scene.viewport, scene);
     const scale = opts.scale || 1;
-    const annotations = opts.annotations || [];
     const source = opts.root || scene.el;
     const fontCss = opts.fontCss ?? scene.fontCss;
+    const cut = opts.crop && opts.crop.cut ? opts.crop : null;
+    // Crop to essentials: annotations move with their segment; pixels are cut after redactions are burned in.
+    const annotations = cut ? (opts.annotations || []).map((a) => PS.crop.mapAnnotation(cut, a)) : (opts.annotations || []);
+    const outRegion = cut ? { x: region.x, y: region.y, w: region.w, h: cut.height } : region;
 
-    // Serialized once: the page and every inset render from the same markup.
-    const xml = prepareXml(source, opts.assets);
-    const redactions = annotations.filter((a) => a.type === "redact");
-    const canvas = await renderRegion(scene, { xml, region, scale, redactions, fontCss });
+    // Serialized once: the page and every inset render from the same markup (an image scene has none).
+    const xml = isImage(scene) ? null : prepareXml(source, opts.assets);
+    const redactions = (opts.annotations || []).filter((a) => a.type === "redact");
+    let canvas = await renderRegion(scene, { xml, region, scale, redactions, fontCss });
+    if (cut) canvas = PS.crop.stitch(canvas, region, cut, scale, opts.scheme);
     const ctx = canvas.getContext("2d");
     const pw = canvas.width, ph = canvas.height;
-    const toPx = (r) => ({ x: (r.x - region.x) * scale, y: (r.y - region.y) * scale, w: r.w * scale, h: r.h * scale });
+    const toPx = (r) => ({ x: (r.x - outRegion.x) * scale, y: (r.y - outRegion.y) * scale, w: r.w * scale, h: r.h * scale });
 
-    const insets = await renderInsets(scene, xml, annotations, scale, fontCss);
+    // Inset pixels come from each inset's original source (keyed by id), drawn at the moved bubble.
+    const insets = await renderInsets(scene, xml, opts.annotations || [], scale, fontCss);
     if (!opts.vector) {
       // Insets beyond MAX_INSETS are left out entirely (renderSvg does the same).
       const visible = annotations.filter((a) => a.type !== "redact" && (a.type !== "inset" || insets.has(a.id)));
       if (insets.size) {
-        const under = await loadImage(svgDataUrl(annotationsSvg(visible, region, scale, region, "under")));
+        const under = await loadImage(svgDataUrl(annotationsSvg(visible, outRegion, scale, outRegion, "under")));
         ctx.drawImage(under, 0, 0, pw, ph);
         drawInsets(ctx, visible, insets, toPx, scale);
       }
       if (visible.length) {
-        const aimg = await loadImage(svgDataUrl(annotationsSvg(visible, region, scale, region, "over")));
+        const aimg = await loadImage(svgDataUrl(annotationsSvg(visible, outRegion, scale, outRegion, "over")));
         ctx.drawImage(aimg, 0, 0, pw, ph);
       }
     }
 
-    const withLegend = opts.legend ? appendLegend(canvas, annotations, region, scale, opts.scheme) : canvas;
+    const withLegend = opts.legend ? appendLegend(canvas, annotations, outRegion, scale, opts.scheme) : canvas;
     const out = opts.frame ? applyFrame(withLegend, opts.frame, scale) : withLegend;
-    return { canvas: out, region, scale, insets };
+    return { canvas: out, region: outRegion, scale, insets, annotations };
   }
 
   function legendLayout(annotations, region) {
@@ -294,15 +321,15 @@
    * vectors on top — crisp at any zoom, and no hidden text left in the file.
    */
   async function renderSvg(scene, opts = {}) {
-    const { canvas, region, insets } = await render(scene, { ...opts, vector: true, frame: null, legend: false });
+    const { canvas, region, insets, annotations } = await render(scene, { ...opts, vector: true, frame: null, legend: false });
     const png = canvas.toDataURL("image/png");
-    const visible = (opts.annotations || []).filter((a) => a.type !== "redact");
+    const visible = annotations.filter((a) => a.type !== "redact");
     // Insets: their pixels (redactions burned in) as embedded PNGs at scale × zoom resolution.
     const insetImages = {};
     for (const [id, c] of insets) insetImages[id] = c.toDataURL("image/png");
     const inner = PS.annotations.toSvgMarkup(visible.filter((a) => a.type !== "inset" || insetImages[a.id]),
       { mode: "export", bounds: region, insetImages });
-    const lay = opts.legend ? legendLayout(opts.annotations || [], region) : { height: 0 };
+    const lay = opts.legend ? legendLayout(annotations, region) : { height: 0 };
     const h = region.h + lay.height;
     return `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<svg xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink" width="${region.w}" height="${h}" viewBox="${region.x} ${region.y} ${region.w} ${h}">` +

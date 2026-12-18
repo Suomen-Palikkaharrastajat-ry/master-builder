@@ -1,0 +1,93 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html?seed=1#/activity",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 344,
+    "y": 109,
+    "w": 800,
+    "h": 744.1875,
+    "target": {
+      "tag": "main",
+      "id": "main",
+      "role": "main",
+      "name": "Members Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@ex",
+      "css": "#main"
+    },
+    "pad": 8,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": true,
+  "filters": [
+    "brand"
+  ],
+  "keep": [
+    {
+      "tag": "article",
+      "testAttr": "data-testid",
+      "testId": "activity-next",
+      "name": "Next event Fri 27 March 2026 Brick Days 2026 Filling up Sign up",
+      "css": "#main > section:nth-of-type(5) > article:nth-of-type(2)"
+    }
+  ],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "type": "callout",
+      "cx": 578.3534504019487,
+      "cy": 734.6875,
+      "number": 1,
+      "r": 26,
+      "color": "#FAC80A",
+      "label": "Marked Keep: original colours",
+      "anchor": {
+        "target": {
+          "tag": "a",
+          "testAttr": "data-testid",
+          "testId": "activity-signup",
+          "role": "link",
+          "name": "Sign up",
+          "css": "#main > section:nth-of-type(5) > article:nth-of-type(2) > p:nth-of-type(4) > a"
+        },
+        "ref": {
+          "x": 451.765625,
+          "y": 712.6875,
+          "w": 96.3125,
+          "h": 44
+        },
+        "mode": "pin"
+      }
+    }
+  ]
+}

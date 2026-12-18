@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotate an image · Palikkashot</title>
+<meta name="description" content="Paste, drop or pick a screenshot and annotate it with Palikkashot in the browser: numbered steps, arrows, insets and redactions. Nothing is uploaded.">
+<link rel="icon" href="{{root}}logo/square-basic.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+<!-- The extension's scripts (same order as its editor.html), then the image editor. -->
+<!-- @scripts -->
+<!-- @editor-scripts -->
+</head>
+<body>
+<!-- @include header -->
+<main id="main" class="block">
+  <div class="wrap" data-ps-editor>
+    <p class="type-overline">Palikkashot · no install needed</p>
+    <h1 class="type-h1">Annotate an image</h1>
+    <p class="lead">Paste a screenshot, drop an image file, or choose one. Then draw rectangles and arrows, add
+      numbered steps with a legend, magnify details and redact what should not be seen, as on a web page.</p>
+    <div class="ps-drop" data-ps-drop tabindex="0" role="group" aria-label="Image drop zone">
+      <p class="ps-drop-title">Paste (Ctrl+V or ⌘+V) or drop an image here</p>
+      <p class="ps-drop-hint">PNG, JPEG, WebP, GIF, AVIF or BMP</p>
+      <label class="ps-file-button">Choose an image… <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" data-ps-file></label>
+    </div>
+    <div class="ps-editor-options">
+      <label for="ps-density">Pixel density</label>
+      <select id="ps-density" data-ps-density>
+        <option value="auto">Auto (from the file)</option>
+        <option value="1">1× (standard screen)</option>
+        <option value="2">2× (Retina, HiDPI)</option>
+        <option value="3">3×</option>
+      </select>
+    </div>
+    <p data-ps-error role="alert" hidden></p>
+    <div class="note">
+      <p><strong>Your image never leaves the browser.</strong> There is no server: the image is decoded in this tab,
+        and saved images go to your Downloads folder or clipboard. Annotations are remembered in this browser for the
+        last 30 images, by a fingerprint of the file, never its pixels.</p>
+    </div>
+    <p>A 2× screenshot (Retina, HiDPI) opens at half its pixel size and saves at full resolution; <em>Auto</em>
+      reads the density from PNG files. Transparent areas get a white background. Simplify, anonymize and the other
+      tools that work on page elements are not available for images: redact instead.
+      See <a href="{{root}}docs/annotate.html#image">Annotate any image</a> in the docs, or
+      <a href="{{root}}demo/index.html">try Palikkashot on the demo portal</a>.</p>
+  </div>
+</main>
+<!-- @include footer -->
+</body>
+</html>

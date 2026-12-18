@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Palikkashot",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Documentation screenshots: annotate a frozen copy of the page, simplify it to a wireframe, anonymize personal data, and regenerate shots from recipes.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -20,7 +20,7 @@
     "service_worker": "background.js",
     "scripts": ["background.js"]
   },
-  "permissions": ["activeTab", "scripting", "storage", "downloads", "clipboardWrite"],
+  "permissions": ["activeTab", "scripting", "storage", "downloads", "clipboardWrite", "contextMenus"],
   "host_permissions": ["<all_urls>"],
   "commands": {
     "_execute_action": {

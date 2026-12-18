@@ -12,7 +12,9 @@
  *   override: the style wins for appearance only (colours, stroke width, callout and text size, text
  *     background, inset shape and connector, frameStyle, scale, legend).
  *   Never touched in either mode: geometry, text, numbers, labels, anchors, the frame region, filters,
- *   ops, and the redaction style (a style can never weaken a redaction).
+ *   ops, and the redaction style (a style can never weaken a redaction). A style's `neutral.date` (Neutral
+ *   data's base date) and `theme` (the Brand colours palette) fill options.neutral.date / options.brand.palette
+ *   the same way; they only matter when the recipe has those filters on.
  *
  * A setup is a complete output + style setup: frame, scale, border, legend and filters, plus an optional
  * follow-up tool ("then"). presetPatch turns one into a state patch.
@@ -176,7 +178,7 @@
     if (!isObj(v)) return { style: null, errors: ["style: must be a JSON object"], warnings: [] };
     const out = { palikkashotStyle: FORMAT };
     if (v.palikkashotStyle !== FORMAT) c.err("style.palikkashotStyle", `must be ${FORMAT}`);
-    for (const k of c.keys(v, "style", ["palikkashotStyle", "name", "colors", "defaults", "frame", "legend", "presets"])) {
+    for (const k of c.keys(v, "style", ["palikkashotStyle", "name", "colors", "defaults", "frame", "legend", "presets", "neutral", "theme"])) {
       const p = `style.${k}`;
       const x = v[k];
       if (k === "palikkashotStyle") continue;
@@ -233,7 +235,26 @@
         }
         out.frame = f;
       } else if (k === "legend") set(out, k, c.bool(x, p));
-      else if (k === "presets") {
+      else if (k === "neutral") {
+        if (!isObj(x)) { c.err(p, "must be an object"); continue; }
+        const n = {};
+        for (const nk of c.keys(x, p, ["date"])) {
+          if (PS.neutral && PS.neutral.validDate(x[nk])) n.date = x[nk];
+          else c.err(`${p}.date`, `${JSON.stringify(x[nk])} must be a YYYY-MM-DD date`);
+        }
+        out.neutral = n;
+      } else if (k === "theme") {
+        if (!isObj(x)) { c.err(p, "must be an object"); continue; }
+        const t = {};
+        for (const tk of c.keys(x, p, ["neutrals", "accent", "highlight", "danger", "success"])) {
+          if (tk === "neutrals") {
+            if (!Array.isArray(x[tk]) || x[tk].length < 2 || x[tk].length > 8) { c.err(`${p}.neutrals`, "must be a list of 2 to 8 colours, light to dark"); continue; }
+            const list = x[tk].map((col, i) => c.color(col, `${p}.neutrals[${i}]`));
+            if (list.every((col) => col !== undefined)) t.neutrals = list;
+          } else set(t, tk, c.color(x[tk], `${p}.${tk}`));
+        }
+        out.theme = t;
+      } else if (k === "presets") {
         if (!Array.isArray(x) || x.length > 20) { c.err(p, "must be a list of at most 20 setups"); continue; }
         out.presets = x.map((pr, i) => checkPreset(pr, `${p}[${i}]`, c)).filter(Boolean);
       }
@@ -293,6 +314,17 @@
     if (style.frame && style.frame.style !== undefined) fill("frameStyle", resolveFrameStyle(style.frame.style));
     if (style.frame && style.frame.scale !== undefined) fill("scale", style.frame.scale);
     fill("legend", style.legend);
+    // Filter options (never the filters themselves): the Neutral data base date and the Brand colours palette.
+    const opts = isObj(out.options) ? out.options : {};
+    if (style.neutral && style.neutral.date) {
+      const n = isObj(opts.neutral) ? opts.neutral : {};
+      if (n.date === undefined || override) opts.neutral = { ...n, date: style.neutral.date };
+    }
+    if (style.theme && Object.keys(style.theme).length) {
+      const b = isObj(opts.brand) ? opts.brand : {};
+      if (b.palette === undefined || override) opts.brand = { ...b, palette: { ...style.theme } };
+    }
+    if (Object.keys(opts).length) out.options = opts;
     out.annotations = applyToAnnotations(out.annotations, style, mode);
     return out;
   }
@@ -340,6 +372,8 @@
     if (Object.keys(frame).length) style.frame = frame;
     set(style, "legend", s.legend);
     if (s.presets && s.presets.length) style.presets = s.presets;
+    if (s.neutral && s.neutral.date) style.neutral = { date: s.neutral.date };
+    if (s.theme && Object.keys(s.theme).length) style.theme = { ...s.theme };
     const { style: clean } = validate(style);
     return clean || { palikkashotStyle: FORMAT };
   }

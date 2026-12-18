@@ -145,6 +145,13 @@
   .ps-guide-spacer { flex: 1; }
   .ps-guide-opt { display: inline-flex; gap: 6px; align-items: center; color: #E5E7EB; cursor: pointer; }
   .ps-guide-check { accent-color: #FAC80A; width: 16px; height: 16px; margin: 0; }
+  .ps-guide-anim { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; padding: 10px 12px;
+    border-radius: 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); }
+  .ps-guide-select { min-height: 32px; padding: 4px 6px; border-radius: 6px; background: #05131D; color: #F9FAFB;
+    border: 1px solid rgba(255,255,255,.24); font: inherit; }
+  .ps-guide-select:focus-visible { outline: 2px solid #FAC80A; outline-offset: 1px; }
+  .ps-guide-progress { flex: 1; min-width: 120px; height: 10px; accent-color: #FAC80A; }
+  .ps-guide-anim-label { color: #E5E7EB; font-variant-numeric: tabular-nums; min-width: 9em; }
   @media (max-width: 560px) {
     .ps-guide-row { grid-template-columns: 80px minmax(0, 1fr); }
     .ps-guide-thumb { width: 80px; height: 50px; }

@@ -15,7 +15,7 @@
   const PLACEHOLDER_FG = "#9CA3AF";
   const ICON_IMAGE = svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${PLACEHOLDER_FG}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>`);
   const ICON_PERSON = svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${PLACEHOLDER_FG}"><circle cx="12" cy="9" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5z"/></svg>`);
-  const FILTERS = ["skeleton", "lorem", "placeholders", "mute", "focus", "flat"];
+  const FILTERS = ["skeleton", "lorem", "placeholders", "mute", "focus", "flat", "neutral", "brand"];
   const PRESETS = { wireframe: ["skeleton", "placeholders", "mute", "flat"] };
 
   function svgUri(svg) {
@@ -161,22 +161,29 @@
     return /50%|9999|1000/.test(r) || (px(r) > 0 && px(r) * 2 >= Math.min(px(el.style.width), px(el.style.height)) - 1);
   }
 
+  /** Swap an <img> (or photo patch) for a neutral box of the same size; round ones get the person icon. */
+  function boxFor(img, forceRound, alt) {
+    const box = document.createElement("span");
+    for (const a of ["data-ps-id", "style", "alt"]) if (img.hasAttribute(a)) box.setAttribute(a, img.getAttribute(a));
+    if (alt !== undefined) box.setAttribute("alt", alt);
+    const disp = box.style.getPropertyValue("display");
+    if (!disp || disp === "inline") box.style.setProperty("display", "inline-block");
+    if (!box.style.width && img.getAttribute("width")) box.style.setProperty("width", `${img.getAttribute("width")}px`);
+    if (!box.style.height && img.getAttribute("height")) box.style.setProperty("height", `${img.getAttribute("height")}px`);
+    box.style.setProperty("vertical-align", box.style.getPropertyValue("vertical-align") || "middle");
+    box.setAttribute("data-ps-placeholder", "1");
+    placeholderStyle(box, forceRound || isRound(box));
+    img.replaceWith(box);
+    return box;
+  }
+
   /** Images, media and big background images → neutral boxes (avatars → person circles). */
   function placeholders(root, isKept) {
     for (const img of Array.from(root.querySelectorAll("img, [data-ps-patch]"))) {
       if (isKept(img)) continue;
       const w = px(img.style.width), h = px(img.style.height);
       if (img.tagName === "IMG" && w && h && w <= 24 && h <= 24) continue; // keep small icons
-      const box = document.createElement("span");
-      for (const a of ["data-ps-id", "style", "alt"]) if (img.hasAttribute(a)) box.setAttribute(a, img.getAttribute(a));
-      const disp = box.style.getPropertyValue("display");
-      if (!disp || disp === "inline") box.style.setProperty("display", "inline-block");
-      if (!box.style.width && img.getAttribute("width")) box.style.setProperty("width", `${img.getAttribute("width")}px`);
-      if (!box.style.height && img.getAttribute("height")) box.style.setProperty("height", `${img.getAttribute("height")}px`);
-      box.style.setProperty("vertical-align", box.style.getPropertyValue("vertical-align") || "middle");
-      box.setAttribute("data-ps-placeholder", "1");
-      placeholderStyle(box, isRound(box));
-      img.replaceWith(box);
+      boxFor(img, false);
     }
     for (const svg of Array.from(root.querySelectorAll("svg"))) {
       if (isKept(svg) || svg.parentElement.closest("svg")) continue;
@@ -239,7 +246,8 @@
 
   /**
    * Apply enabled display filters to `root` (mutates it). `enabled` is an iterable of filter or
-   * preset names. Order is fixed so results are deterministic.
+   * preset names. Order is fixed so results are deterministic: neutral → lorem → placeholders → brand →
+   * skeleton → flat → mute → focus. opts: { salt, keepHeadings, neutral: { date, time, inKeep }, brand: { palette } }.
    */
   function apply(root, enabled, keepIds, opts = {}) {
     const set = new Set();
@@ -249,13 +257,152 @@
     }
     const keepEls = keepElements(root, keepIds);
     const isKept = makeIsKept(root, keepEls);
+    if (set.has("neutral")) neutral(root, isKept, opts);
     if (set.has("lorem")) lorem(root, isKept, opts);
     if (set.has("placeholders")) placeholders(root, isKept);
+    if (set.has("brand") && PS.brand) PS.brand.apply(root, isKept, keepEls, { palette: opts.brand && opts.brand.palette });
     if (set.has("skeleton")) skeleton(root, isKept, opts);
     if (set.has("flat")) flat(root, isKept);
     if (set.has("mute")) mute(root, keepEls);
     if (set.has("focus")) focus(root, keepEls);
     return root;
+  }
+
+  // ── Neutral data ─────────────────────────────────────────────────────────
+
+  // Text that is UI, not data: never neutralized.
+  const NEUTRAL_EXCLUDE = "button,[role=button],label,legend,th,nav,[role=navigation],[role=tab],[role=tablist]," +
+    "[role=progressbar],select,option,kbd,code,pre,samp,var,textarea";
+  const NEUTRAL_EXCLUDE_CLASS = /(?:^|[\s_-])(?:step|stepper|pager|pagination|breadcrumbs?|page-?num|shortcut)(?:$|[\s_-])/i;
+  // Where numbers are data: table cells, definitions, <data>/<time>/<output>, live status, badges and stats.
+  const NEUTRAL_DATA = "td,dd,data,output,time,meter,[role=status],[role=cell],[role=gridcell]";
+  const NEUTRAL_DATA_CLASS = /count|badge|pill|stat|total|metric|kpi|amount|price|balance|version|build|sha|hash|timestamp|date|time|ago/i;
+  const STABLE_ATTRS = ["data-testid", "data-test", "data-qa"];
+  const LANDMARKS = new Set(["MAIN", "NAV", "HEADER", "FOOTER", "ASIDE", "FORM", "TABLE", "UL", "OL", "DL"]);
+
+  function classChain(el, levels) {
+    let s = "";
+    for (let e = el, i = 0; e && i < levels; e = e.parentElement, i++) s += ` ${e.getAttribute("data-ps-class") || ""}`;
+    return s;
+  }
+
+  /**
+   * The slot anchor of a node: the nearest element with a test id, an id or a form name, else the nearest
+   * landmark/list/table tag. Identifiers are stable across data changes; indexes would not be.
+   */
+  function anchorKey(el, root) {
+    for (let e = el; e && e !== root; e = e.parentElement) {
+      for (const a of STABLE_ATTRS) { const v = e.getAttribute(a); if (v) return `t:${v}`; }
+      const id = e.getAttribute("data-ps-orig-id");
+      if (id) return `#${id}`;
+      const name = e.getAttribute("name");
+      if (name && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) return `n:${name}`;
+    }
+    for (let e = el; e && e !== root; e = e.parentElement) if (LANDMARKS.has(e.tagName)) return `l:${e.tagName}`;
+    return "root";
+  }
+
+  function langOf(el) {
+    const l = el.closest("[lang]");
+    return l ? l.getAttribute("lang") : (document.documentElement.lang || "");
+  }
+
+  /** Whether a detected hit is replaced in this context (UI labels and prose numbers stay). */
+  function neutralAllowed(hit, ctx) {
+    const standalone = ctx.trimmed === hit.value;
+    if (hit.fmt && hit.fmt.standaloneOnly && !standalone) return false;
+    if (["date", "time", "relative"].includes(hit.cls)) return true;
+    if (hit.cls === "number") {
+      if (!standalone || ctx.heading) return false;
+      return true;
+    }
+    if (PS.neutral.NUMERIC.has(hit.cls)) return !ctx.heading && (standalone || ctx.data);
+    return true; // PII
+  }
+
+  /**
+   * Neutral data: volatile values → fixed demo values (see neutral.js). Seeded by slot: (anchor, class,
+   * ordinal within the anchor), so values never follow the live data. Dates keep their list's direction
+   * (ascending or descending). Equal live values are deliberately not linked (the same person in the header
+   * and in a list may get two demo names): linking would make each slot depend on who else is on the page.
+   */
+  function neutral(root, isKept, opts = {}) {
+    const N = PS.neutral;
+    const cfg = N.config(opts.neutral);
+    const kept = cfg.inKeep ? () => false : isKept;
+    const salt = opts.salt || "";
+    const items = []; // { node | field, hit, key }
+    for (const n of textNodes(root, kept)) {
+      if (PUA.test(n.nodeValue)) continue;
+      const p = n.parentElement;
+      if (p.closest(NEUTRAL_EXCLUDE) || NEUTRAL_EXCLUDE_CLASS.test(classChain(p, 3))) continue;
+      const text = n.nodeValue;
+      const trimmed = text.trim();
+      const ctx = { trimmed, heading: /^H[1-6]$/.test(p.tagName), data: !!p.closest(NEUTRAL_DATA) || NEUTRAL_DATA_CLASS.test(classChain(p, 3)), lang: langOf(p) };
+      const hits = N.detect(text, { lang: ctx.lang }).filter((h) => neutralAllowed(h, ctx));
+      // Names next to identity hints, as the PII scan finds them.
+      if (CONTEXT_HINT.test(contextHint(p)) && PS.anonymize.classify(trimmed) === "name") {
+        const start = text.indexOf(trimmed);
+        if (!hits.some((h) => h.start < start + trimmed.length && start < h.end)) hits.push({ cls: "name", start, end: start + trimmed.length, value: trimmed, fmt: {} });
+      }
+      const key = anchorKey(p, root);
+      for (const h of hits.sort((a, b) => a.start - b.start)) items.push({ node: n, hit: h, key });
+    }
+    for (const f of formFields(root, kept)) {
+      const v = fieldValue(f);
+      const trimmed = v.trim();
+      if (!trimmed) continue;
+      let hits = N.detect(v, { lang: langOf(f) }).filter((h) => neutralAllowed(h, { trimmed, heading: false, data: true }));
+      if (!hits.length) {
+        const kind = PS.anonymize.classify(v, contextHint(f));
+        if (["name", "email", "phone", "address"].includes(kind)) {
+          const start = v.indexOf(trimmed);
+          hits = [{ cls: kind, start, end: start + trimmed.length, value: trimmed, fmt: {} }];
+        }
+      }
+      const key = anchorKey(f, root);
+      for (const h of hits) items.push({ field: f, hit: h, key });
+    }
+    // Slots: ordinal per (anchor, class); date direction per (anchor, date).
+    const count = new Map(), firstDates = new Map();
+    for (const it of items) {
+      const g = `${it.key}|${N.group(it.hit.cls)}`;
+      it.ordinal = count.get(g) || 0;
+      count.set(g, it.ordinal + 1);
+      it.group = g;
+      if (it.hit.cls === "date" && it.hit.fmt.t !== undefined) {
+        const list = firstDates.get(g) || [];
+        if (list.length < 2) list.push(it.hit.fmt.t);
+        firstDates.set(g, list);
+      }
+    }
+    const out = new Map(); // node/field → [{ start, end, text }]
+    for (const it of items) {
+      const h = it.hit;
+      const d = firstDates.get(it.group);
+      const dir = d && d.length === 2 && d[1] < d[0] ? -1 : 1;
+      const text = N.generate(h, {
+        rand: PS.prng(`neutral|${salt}|${it.group}|${it.ordinal}`), cfg, ordinal: it.ordinal,
+        dayOffset: dir * it.ordinal, minuteOffset: -37 * it.ordinal,
+      });
+      const target = it.node || it.field;
+      if (!out.has(target)) out.set(target, []);
+      out.get(target).push({ start: h.start, end: h.end, text });
+    }
+    for (const [target, list] of out) {
+      let t = target.nodeType === Node.TEXT_NODE ? target.nodeValue : fieldValue(target);
+      for (const r of list.sort((a, b) => b.start - a.start)) t = t.slice(0, r.start) + r.text + t.slice(r.end);
+      if (target.nodeType === Node.TEXT_NODE) target.nodeValue = t; else setFieldValue(target, t);
+    }
+    // Avatars: a person placeholder (photos of people are volatile data too).
+    for (const img of Array.from(root.querySelectorAll("img"))) {
+      if (kept(img)) continue;
+      const hint = `${img.getAttribute("alt") || ""} ${img.getAttribute("data-ps-class") || ""}`;
+      const w = px(img.style.width) || px(img.getAttribute("width")), h = px(img.style.height) || px(img.getAttribute("height"));
+      const round = isRound(img);
+      if ((round || /avatar|profile|user|portrait/i.test(hint)) && (!w || w <= 160) && (!h || h <= 160)) boxFor(img, true, "Avatar");
+    }
+    return items.length;
   }
 
   // ── Anonymization (on the edited clone) ──────────────────────────────────
@@ -278,9 +425,9 @@
    * Find PII in a clone root. Returns hits [{ node, start, end, kind, value, field }]:
    * text hits refer to a text node range; field hits (inputs) have `field` set.
    */
-  function scan(root) {
+  function scan(root, isKept = null) {
     const hits = [];
-    for (const n of textNodes(root, null)) {
+    for (const n of textNodes(root, isKept)) {
       const text = n.nodeValue;
       for (const h of PS.anonymize.detect(text)) hits.push({ node: n, start: h.start, end: h.end, kind: h.kind, value: h.value });
       // Names next to identity hints (class/aria/testid mentions user, author, name, …).
@@ -293,7 +440,7 @@
         }
       }
     }
-    for (const f of formFields(root, () => false)) {
+    for (const f of formFields(root, isKept || (() => false))) {
       const v = fieldValue(f);
       if (!v.trim()) continue;
       const kind = PS.anonymize.classify(v, contextHint(f));
@@ -372,5 +519,6 @@
     hide,
     skeleton: (root, opts) => skeleton(root, () => false, opts),
     placeholders: (root) => placeholders(root, () => false),
+    neutral: (root, opts) => neutral(root, () => false, opts),
   };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

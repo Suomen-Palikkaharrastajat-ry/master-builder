@@ -1,0 +1,57 @@
+{
+  "palikkashot": 1,
+  "url": "http://localhost:8000/demo/index.html?seed=1#/activity",
+  "title": "Brickton Brick Club · member portal (Palikkashot demo)",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "frame": {
+    "x": 344,
+    "y": 109,
+    "w": 800,
+    "h": 744.1875,
+    "target": {
+      "tag": "main",
+      "id": "main",
+      "role": "main",
+      "name": "Members Aino Esimerkki Club secretary · member since 2019 Emailaino.esimerkki@ex",
+      "css": "#main"
+    },
+    "pad": 8,
+    "padMode": "clear"
+  },
+  "scale": 1,
+  "frameStyle": {
+    "padding": 24,
+    "radius": 10,
+    "shadow": true,
+    "background": "#F3F4F6"
+  },
+  "salt": "palikkashot-docs",
+  "options": {
+    "keepHeadings": false
+  },
+  "legend": false,
+  "filters": [
+    "neutral"
+  ],
+  "keep": [],
+  "ops": [
+    {
+      "op": "hide",
+      "target": {
+        "tag": "aside",
+        "testAttr": "data-testid",
+        "testId": "demo-launcher",
+        "name": "Palikkashot demo",
+        "css": "body > aside"
+      }
+    }
+  ],
+  "annotations": []
+}

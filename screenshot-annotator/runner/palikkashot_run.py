@@ -29,6 +29,16 @@ renders only the default. Files are `name[.<lang>][.<scheme>].png`: `name.png`, 
 row with its own baseline. More variants than --max-variants (default 8) is an error for that recipe; two
 recipes or variants writing the same file exit 2 before anything is rendered.
 
+Annotations saved in the image editor (`url: null`, `source.kind: "image"`) have no page to replay: each is
+reported as a failed recipe.
+
+--animate OUT.gif renders the recipes (in the order given; files of a directory sorted) as the steps of one animated
+GIF instead of one image each: borders and legends are left out, the default variant only. Each step's caption is the
+label of the callout `guide.markerId` names (recipes saved by Export folder carry it), else of the lowest-numbered
+callout; the pulse ring goes around that callout. --step-seconds, --anim-width, --no-caption, --no-pulse and --loop
+shape it. It cannot be combined with --compare, --update, --format svg, --schemes or --langs (exit 2). A recipe that
+fails to render exits 1 and nothing is written.
+
 --init-script FILE runs a JavaScript file in every page before its own scripts, with
 `globalThis.PALIKKASHOT_VARIANT = { scheme, lang }` set, for sites whose theme or language switch needs more
 than a recipe's declarative setup steps. It is a CLI option only: recipes are shared data and never carry code.
@@ -100,6 +110,16 @@ SETUP_FN = """(steps) => {
 }"""
 
 
+IMAGE_RECIPE_ERROR = "image recipe: there is no URL to replay; load it in the image editor"
+
+
+def is_image_recipe(recipe: dict) -> bool:
+    """Annotations saved in the image editor: there is no page to load (url null, source.kind "image")."""
+    source = recipe.get("source")
+    return not isinstance(recipe.get("url"), str) or not recipe["url"] or (
+        isinstance(source, dict) and source.get("kind") == "image")
+
+
 def find_recipes(paths: list[str]) -> list[Path]:
     out: list[Path] = []
     for p in map(Path, paths):
@@ -124,6 +144,7 @@ class Rendered:
     data: bytes | None = None
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+    spots: list[dict] = field(default_factory=list)   # callouts in output pixels (--animate renders only)
 
 
 @dataclass
@@ -150,6 +171,8 @@ def plan_jobs(paths: list[Path], args: argparse.Namespace) -> list[Job]:
             recipe = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(recipe, dict):
                 raise ValueError("not a JSON object")
+            if is_image_recipe(recipe):
+                raise ValueError(IMAGE_RECIPE_ERROR)
             cfg = V.config(recipe)
             matrix = V.expand(recipe, args.schemes_list, args.langs_list, args.no_variants, args.max_variants)
         except (OSError, ValueError) as err:
@@ -215,14 +238,15 @@ def render_recipe(browser, job: Job, args: argparse.Namespace) -> Rendered:
         for f in ENGINE:
             page.add_script_tag(path=str(ROOT / "engine" / f))
         result = page.evaluate(
-            """([recipe, format, proxy, style, styleMode, lang, scheme]) => Palikkashot.recipe.run(recipe, {
-                 format, style, styleMode, lang, scheme,
+            """([recipe, format, proxy, style, styleMode, lang, scheme, plain]) => Palikkashot.recipe.run(recipe, {
+                 format, style, styleMode, lang, scheme, plain,
                  fetcher: (u) => Palikkashot.snapshot.pageFetcher(`${location.origin}${proxy}?u=${encodeURIComponent(u)}`) })""",
             [recipe, args.format, ASSET_PROXY, getattr(args, "style_obj", None),
-             "override" if getattr(args, "style_override", False) else "complement", variant.lang, variant.scheme])
+             "override" if getattr(args, "style_override", False) else "complement", variant.lang, variant.scheme,
+             bool(getattr(args, "animate", None))])
         data = (result["svg"].encode("utf-8") if args.format == "svg"
                 else base64.b64decode(result["dataUrl"].split(",", 1)[1]))
-        return Rendered(data, list(result.get("warnings") or []))
+        return Rendered(data, list(result.get("warnings") or []), spots=list(result.get("spots") or []))
     except Exception as err:  # noqa: BLE001 - report and continue with the next recipe
         return Rendered(error=str(err) or type(err).__name__)
     finally:
@@ -278,6 +302,60 @@ def run_compare(browser, jobs: list[Job], args: argparse.Namespace, report_dir: 
     return report["exitCode"]
 
 
+def step_marker(recipe: dict, spots: list[dict]) -> dict | None:
+    """The callout a step is about: the one `guide.markerId` names, else the lowest integer-numbered one."""
+    guide = recipe.get("guide") if isinstance(recipe.get("guide"), dict) else {}
+    marker = guide.get("markerId")
+    if isinstance(marker, str):
+        hit = next((s for s in spots if s.get("id") == marker), None)
+        if hit:
+            return hit
+    numbered = [s for s in spots if isinstance(s.get("number"), int) or str(s.get("number", "")).isdigit()]
+    return min(numbered, key=lambda s: int(s["number"]), default=None)
+
+
+def run_animate(browser, jobs: list[Job], args: argparse.Namespace) -> int:
+    """Render every recipe plain, then encode them as the steps of one GIF (engine/animate.js in a blank page)."""
+    items, failures = [], 0
+    for job in jobs:
+        r = render_recipe(browser, job, args)
+        if r.error is not None:
+            print(f"error: {where(job)}: {r.error}", file=sys.stderr)
+            return 1
+        for w in r.warnings:
+            print(f"warning: {where(job)}: {w}", file=sys.stderr)
+        if r.warnings and args.strict:
+            failures += 1
+        m = step_marker(job.recipe, r.spots)
+        items.append({"dataUrl": "data:image/png;base64," + base64.b64encode(r.data).decode("ascii"),
+                      "caption": (m or {}).get("label") or "",
+                      "spot": {"x": m["x"], "y": m["y"], "r": m["r"]} if m else None})
+        print(f"{where(job)} → step {len(items)}")
+    opts = {"width": args.anim_width, "stepMs": round(args.step_seconds * 1000), "caption": not args.no_caption,
+            "pulse": not args.no_pulse, "loop": args.loop}
+    ctx = browser.new_context()
+    try:
+        page = ctx.new_page()
+        page.set_content("<!doctype html><title>animate</title>")
+        for f in ENGINE:
+            page.add_script_tag(path=str(ROOT / "engine" / f))
+        res = page.evaluate("""async ([items, opts]) => {
+            try { return await Palikkashot.animate.fromImages(items, opts); }
+            catch (e) { return { error: e.message || String(e) }; } }""", [items, opts])
+    finally:
+        ctx.close()
+    if res.get("error"):
+        print(f"error: --animate: {res['error']}", file=sys.stderr)
+        return 1
+    out = Path(args.animate)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".part")   # never a half-written GIF under the real name
+    tmp.write_bytes(base64.b64decode(res["base64"]))
+    tmp.replace(out)
+    print(f"{len(items)} steps → {out} ({res['width']}×{res['height']}, {res['frames']} frames, {res['bytes'] // 1024} KB)")
+    return 1 if failures else 0
+
+
 class StyleError(Exception):
     pass
 
@@ -312,6 +390,13 @@ def load_style(browser, path: str) -> tuple[dict, list[str]]:
 def run(args: argparse.Namespace) -> int:
     compare = args.compare or args.update
     args.update = bool(args.update)
+    if args.animate:
+        bad = [flag for flag, on in (("--compare", args.compare), ("--update", args.update), ("--format svg", args.format == "svg"),
+                                     ("--schemes", args.schemes), ("--langs", args.langs)) if on]
+        if bad:
+            print(f"error: --animate cannot be combined with {', '.join(bad)}", file=sys.stderr)
+            return 2
+        args.no_variants = True
     recipes = find_recipes(args.recipes)
     if not recipes:
         print("no recipes found", file=sys.stderr)
@@ -330,7 +415,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"error: --init-script: {err}", file=sys.stderr)
             return 2
     jobs = plan_jobs(recipes, args)
-    clash = V.collisions([j.image for j in jobs])
+    clash = [] if args.animate else V.collisions([j.image for j in jobs])
     if clash:
         print("error: several recipes or variants would write " + ", ".join(clash), file=sys.stderr)
         return 2
@@ -355,6 +440,8 @@ def run(args: argparse.Namespace) -> int:
             elif args.style_override:
                 print("error: --style-override needs --style", file=sys.stderr)
                 return 2
+            if args.animate:
+                return run_animate(browser, jobs, args)
             return run_compare(browser, jobs, args, report_dir) if compare else run_plain(browser, jobs, args)
         finally:
             browser.close()
@@ -371,6 +458,27 @@ def channel(value: str) -> int:
     v = int(value)
     if not 0 <= v <= 255:
         raise argparse.ArgumentTypeError("must be between 0 and 255")
+    return v
+
+
+def seconds(value: str) -> float:
+    v = float(value)
+    if not 0.2 <= v <= 60:
+        raise argparse.ArgumentTypeError("must be between 0.2 and 60")
+    return v
+
+
+def loop_count(value: str) -> int:
+    v = int(value)
+    if not 0 <= v <= 65535:
+        raise argparse.ArgumentTypeError("must be between 0 (forever) and 65535")
+    return v
+
+
+def anim_width(value: str) -> int:
+    v = int(value)
+    if not 64 <= v <= 1280:
+        raise argparse.ArgumentTypeError("must be between 64 and 1280")
     return v
 
 
@@ -395,6 +503,13 @@ def main(argv: list[str] | None = None) -> int:
                    help=f"most images per recipe (default {V.DEFAULT_MAX_VARIANTS})")
     v.add_argument("--init-script", metavar="FILE",
                    help="JavaScript run in every page before its scripts (PALIKKASHOT_VARIANT = {scheme, lang})")
+    a = ap.add_argument_group("animated GIF")
+    a.add_argument("--animate", metavar="OUT.gif", help="render the recipes as the steps of one animated GIF")
+    a.add_argument("--step-seconds", type=seconds, default=2.5, metavar="S", help="seconds per step (default 2.5)")
+    a.add_argument("--anim-width", type=anim_width, default=800, metavar="PX", help="GIF width, 64-1280 (default 800)")
+    a.add_argument("--no-caption", action="store_true", help="no caption band under each step")
+    a.add_argument("--no-pulse", action="store_true", help="no expanding ring around each step's marker")
+    a.add_argument("--loop", type=loop_count, default=0, metavar="N", help="times to play, 0 = forever (default 0)")
     g = ap.add_argument_group("drift check")
     g.add_argument("--compare", action="store_true", help="compare with the existing images instead of writing them")
     g.add_argument("--update", action="store_true", help="like --compare, but rewrite changed or missing images")

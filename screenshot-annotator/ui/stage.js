@@ -6,6 +6,11 @@
  *
  * State is a plain object (engine/recipe.js). Every user action is a commit: old/new state go on the
  * undo stack, and the displayed DOM is re-derived from the pristine clone when needed.
+ *
+ * Image mode: `open({ scene })` with an image scene (engine/image.js, from the image editor) skips the
+ * capture and snapshot. Tools and menus that work on page elements (anonymize, keep, hide, edit, find
+ * personal data, Simplify, retake, record, Ctrl/⌘+click, recipe variants) are left out, the output scale
+ * starts at the image's density, and annotations are remembered per image (by its SHA-256, never its pixels).
  */
 "use strict";
 
@@ -22,6 +27,10 @@
   const INTERRUPTED_KEY = "guide:interrupted";
   const SLOW_SNAPSHOT_MS = 1500;
   const recipeKey = () => `recipe:${location.origin}${location.pathname}`;
+  // Image mode: tools that need page elements, and the per-image annotations index (most recent first).
+  const IMAGE_HIDDEN_TOOLS = new Set(["anonymize", "keep", "hide", "edit"]);
+  const IMAGE_INDEX_KEY = "image-recipes";
+  const MAX_IMAGE_RECIPES = 30;
 
   const TOOLS = [
     { id: "select", key: "s", label: "Select & move" },
@@ -52,7 +61,17 @@
     ["mute", "Mute colours", "Greyscale everything except Keep elements"],
     ["focus", "Focus Keep elements", "Blur and fade everything else"],
     ["flat", "Flat", "Remove shadows"],
+    ["neutral", "Neutral data", "Dates, counts, money, IDs and names become fixed demo values"],
+    ["brand", "Brand colours", "Recolour to the club palette, text kept readable (WCAG AA)"],
   ];
+
+  /** Filter options from a team style: Neutral data's base date and the Brand colours palette. */
+  function styleOptions(options, style) {
+    const o = { ...(options || {}) };
+    if (style.neutral && style.neutral.date) o.neutral = { ...(o.neutral || {}), date: style.neutral.date };
+    if (style.theme && Object.keys(style.theme).length) o.brand = { palette: { ...style.theme } };
+    return o;
+  }
 
   const clone = (o) => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
 
@@ -111,6 +130,12 @@
     get assets() { return this._doc.assets; }
     set assets(v) { this._doc.assets = v; }
 
+    /** Annotating an image (opened with `{ scene }` from the image editor), not a page. */
+    get imageMode() { return !!(this.opts.scene && PS.image && PS.image.isImageScene(this.opts.scene)); }
+
+    /** Tools available here: all of them on a page, the ones that need no page elements on an image. */
+    _tools() { return this.imageMode ? TOOLS.filter((t) => !IMAGE_HIDDEN_TOOLS.has(t.id)) : TOOLS; }
+
     // ── Lifecycle ──────────────────────────────────────────────────────────
 
     async open() {
@@ -121,15 +146,21 @@
         if (style) { this.teamStyle = style; this.palette = style.colors || null; }
       }
       this.presets = await this._loadSetups();
-      this.state.scale = settings.scale || 1;
+      this.state.scale = this.imageMode ? this.opts.scene.image.density : settings.scale || 1;
       this.saveAs = settings.saveAs !== false;
       this.state.frameStyle = settings.frameStyle || null;
       if (this.teamStyle && this.teamStyle.legend !== undefined) this.state.legend = this.teamStyle.legend;
+      if (this.teamStyle) this.state.options = styleOptions(this.state.options, this.teamStyle);
       this.state.salt = settings.salt || randomSalt();
       if (!settings.salt) PS.platform.storage.set(SETTINGS_KEY, { ...settings, salt: this.state.salt });
 
-      const photo = this.opts.photo !== undefined ? this.opts.photo : await PS.platform.captureVisible();
-      this._snapshot(photo ? { dataUrl: photo } : null);
+      if (this.imageMode) {
+        this.scene = this.opts.scene;
+        this.snapshotMs = 0;
+      } else {
+        const photo = this.opts.photo !== undefined ? this.opts.photo : await PS.platform.captureVisible();
+        this._snapshot(photo ? { dataUrl: photo } : null);
+      }
       this._buildDom();
       this.state.frame = { ...this.scene.viewport };
       this._renderDisplay();
@@ -161,7 +192,8 @@
         return false;
       }
       if (this.recorder) { this.recorder.stop(); this.recorder = null; }
-      PS.platform.storage.set(INTERRUPTED_KEY, null);
+      // An image never records: an interrupted recording on a page stays for that page's next stage.
+      if (!this.imageMode) PS.platform.storage.set(INTERRUPTED_KEY, null);
       const base = this._baseDoc || this._doc;
       if (base.state.annotations.length || base.state.ops.length || base.state.filters.length) this._persist(true, base);
       this._unbindEvents();
@@ -173,6 +205,9 @@
       PS.snapshot.cleanupDefaults();
       this.host = null;
       if (PS.ui.current === this) PS.ui.current = null;
+      if (typeof this.opts.onClose === "function") {
+        try { this.opts.onClose(); } catch (err) { console.warn("[Palikkashot] onClose", err); }
+      }
     }
 
     _loadAssets() {
@@ -250,6 +285,7 @@
       const toolBtn = (id) => `<button class="ps-btn" data-tool="${id}" aria-pressed="false" title="${t(id).label} (${t(id).key.toUpperCase()})" aria-label="${t(id).label}">${ic(id === "frame" ? "frame" : id)}</button>`;
       const btn = (action, iconName, label, extra = "") => `<button class="ps-btn" data-action="${action}" title="${label}" aria-label="${label}" ${extra}>${ic(iconName)}</button>`;
       const menuBtn = (menu, inner, label) => `<button class="ps-btn" data-menu="${menu}" title="${label}" aria-label="${label}" aria-haspopup="menu">${inner}<span class="ps-caret">${ic("chevron")}</span></button>`;
+      const page = !this.imageMode; // element tools, Simplify, retake and record need a page
       this.dockEl.innerHTML = [
         `<span class="ps-btn ps-grip" data-grip title="Drag to move">${ic("grip")}</span>`,
         `<span class="ps-sep"></span>`,
@@ -257,11 +293,14 @@
         `<span class="ps-sep"></span>`,
         menuBtn("style", `<span class="ps-dot"></span>`, "Colour & stroke"),
         `<span class="ps-sep"></span>`,
-        toolBtn("redact"), toolBtn("anonymize"),
-        btn("scan", "scan", "Find personal data (emails, phones, HETU, IBAN, names…)"),
-        `<span class="ps-sep"></span>`,
-        menuBtn("simplify", ic("simplify"), "Simplify: wireframe, skeleton text, placeholders…"),
-        toolBtn("keep"), toolBtn("hide"), toolBtn("edit"),
+        toolBtn("redact"),
+        ...(page ? [
+          toolBtn("anonymize"),
+          btn("scan", "scan", "Find personal data (emails, phones, HETU, IBAN, names…)"),
+          `<span class="ps-sep"></span>`,
+          menuBtn("simplify", ic("simplify"), "Simplify: wireframe, skeleton text, placeholders…"),
+          toolBtn("keep"), toolBtn("hide"), toolBtn("edit"),
+        ] : []),
         `<span class="ps-sep"></span>`,
         btn("undo", "undo", "Undo (Ctrl+Z)"), btn("redo", "redo", "Redo (Ctrl+Shift+Z)"),
         `<span class="ps-sep"></span>`,
@@ -270,9 +309,11 @@
         `<span class="ps-sep"></span>`,
         `<button class="ps-btn ps-primary" data-action="copy" title="Copy image (Ctrl+C)" aria-label="Copy image">${ic("copy")}<span>Copy</span></button>`,
         menuBtn("save", ic("save"), "Save PNG / SVG / recipe"),
-        btn("retake", "retake", "Retake: interact with the live page, then snapshot again"),
-        btn("record", "record", "Record a guide: use the page, every click becomes a step"),
-        btn("guide", "guide", "Guide: review, edit and export the recorded steps", "hidden"),
+        ...(page ? [
+          btn("retake", "retake", "Retake: interact with the live page, then snapshot again"),
+          btn("record", "record", "Record a guide: use the page, every click becomes a step"),
+          btn("guide", "guide", "Guide: review, edit and export the recorded steps", "hidden"),
+        ] : []),
         btn("help", "help", "Shortcuts (?)"),
         btn("close", "close", "Close (Esc)"),
       ].join("");
@@ -292,7 +333,7 @@
       const dot = this.dockEl.querySelector(".ps-dot");
       if (dot) dot.style.background = this.color;
       const simplify = this.dockEl.querySelector("[data-menu=simplify]");
-      if (simplify) simplify.classList.toggle("ps-has-filters", this.state.filters.length > 0);
+      if (simplify) simplify.classList.toggle("ps-has-filters", this.state.filters.length > 0 || !!this.state.crop);
       const size = this.dockEl.querySelector("[data-size-label]");
       if (size) size.textContent = `${this.state.scale}×`;
       const inStep = !!this._doc.isStep;
@@ -338,26 +379,41 @@
     undo() { this._finishEdit(); this.stack.undo(); }
     redo() { this._finishEdit(); this.stack.redo(); }
 
+    /** Storage key of the remembered setup: per page, or per image (its SHA-256) in image mode. */
+    _recipeKey() {
+      return this.imageMode ? `recipe:image:${String(this.opts.scene.image.sha256).slice(0, 16)}` : recipeKey();
+    }
+
     _persist(now = false, doc = this._doc) {
       if (doc.isStep) return; // guide steps are not remembered per page
       clearTimeout(this._persistTimer);
+      const key = this._recipeKey();
       const save = () => {
         try {
           const recipe = PS.recipe.fromState(doc.scene, doc.state);
-          PS.platform.storage.set(recipeKey(), { savedAt: Date.now(), recipe });
+          PS.platform.storage.set(key, { savedAt: Date.now(), recipe });
+          if (this.imageMode) void this._rememberImage(key);
         } catch (_) { /* never let persistence break editing */ }
       };
       if (now) save(); else this._persistTimer = setTimeout(save, 400);
     }
 
+    /** Image mode: keep the annotations of the last MAX_IMAGE_RECIPES images; older ones are dropped. */
+    async _rememberImage(key) {
+      const raw = await PS.platform.storage.get(IMAGE_INDEX_KEY);
+      const list = [key].concat((Array.isArray(raw) ? raw : []).filter((k) => typeof k === "string" && k !== key));
+      for (const old of list.slice(MAX_IMAGE_RECIPES)) await PS.platform.storage.set(old, null);
+      await PS.platform.storage.set(IMAGE_INDEX_KEY, list.slice(0, MAX_IMAGE_RECIPES));
+    }
+
     async _offerRestore() {
       if (this.opts.restore === false) return;
-      const saved = await PS.platform.storage.get(recipeKey());
+      const saved = await PS.platform.storage.get(this._recipeKey());
       if (!saved || !saved.recipe) return;
       const r = saved.recipe;
       const n = (r.annotations || []).length + (r.ops || []).length + (r.filters || []).length;
       if (!n) return;
-      this.toast(`Restore your last setup for this page (${(r.annotations || []).length} annotations)?`, "info", 9000, [
+      this.toast(`Restore your last setup for this ${this.imageMode ? "image" : "page"} (${(r.annotations || []).length} annotations)?`, "info", 9000, [
         ["Restore", () => this.loadRecipe(r)],
       ]);
     }
@@ -448,7 +504,8 @@
         if (!this.host) return;
         try {
           if (!this._insetXml || this._insetXml.dom !== job.dom || this._insetXml.root !== this.displayRoot) {
-            this._insetXml = { dom: job.dom, root: this.displayRoot, xml: PS.render.prepareXml(this.displayRoot, this.assets) };
+            const xml = this.imageMode ? null : PS.render.prepareXml(this.displayRoot, this.assets); // images draw pixels
+            this._insetXml = { dom: job.dom, root: this.displayRoot, xml };
           }
           const canvas = await PS.render.renderRegion(this.scene, {
             xml: this._insetXml.xml, region: A().sourceRect(job.a), scale: PS.render.insetScale(job.a, dpr),
@@ -496,6 +553,19 @@
         s += `<rect x="${r.x - 2}" y="${r.y - 2}" width="${r.w + 4}" height="${r.h + 4}" fill="none" stroke="#237841" stroke-width="2" stroke-dasharray="5 3"/>`;
         s += `<circle cx="${r.x + r.w}" cy="${r.y}" r="7" fill="#237841"/><path d="M${r.x + r.w - 3},${r.y} l2,2.5 4,-5" stroke="#fff" stroke-width="1.6" fill="none"/>`;
       }
+      // Crop to essentials: the bands the export cuts out (the stage page itself stays whole).
+      const crop = this._cropPlan();
+      if (crop && crop.cut) {
+        s += `<defs><pattern id="ps-crop-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<rect width="8" height="8" fill="#05131D" fill-opacity=".35"/><line x1="0" y1="0" x2="0" y2="8" stroke="#FAC80A" stroke-opacity=".7" stroke-width="3"/></pattern></defs>`;
+        for (const b of crop.removed) {
+          const h = b.y1 - b.y0;
+          s += `<rect data-crop-band="1" x="${f.x}" y="${b.y0}" width="${f.w}" height="${h}" fill="url(#ps-crop-hatch)"/>`;
+          if (h >= 16) {
+            s += `<text x="${f.x + f.w / 2}" y="${b.y0 + h / 2 + 4}" text-anchor="middle" fill="#FAC80A" font-size="12" font-weight="600" font-family="sans-serif" paint-order="stroke" stroke="#05131D" stroke-width="3">⋯ ${Math.round(h)} px removed</text>`;
+          }
+        }
+      }
       // PII scan hits.
       for (const hit of this.hits) {
         s += `<rect x="${hit.rect.x - 2}" y="${hit.rect.y - 2}" width="${hit.rect.w + 4}" height="${hit.rect.h + 4}" rx="3" fill="#AC78BA" fill-opacity=".18" stroke="#AC78BA" stroke-width="1.5"/>`;
@@ -529,7 +599,7 @@
     _renderStatus() {
       const f = this._frame();
       const tool = TOOLS.find((t) => t.id === this.tool);
-      const hint = {
+      let hint = {
         select: "Click to select · drag to move · Del removes · arrows nudge",
         rect: "Drag to draw · Ctrl/⌘+click wraps an element · Shift = square · Alt = no snapping",
         ellipse: "Drag to draw · Ctrl/⌘+click wraps an element · Shift = circle",
@@ -546,6 +616,8 @@
         edit: "Click an element to rewrite its text",
         frame: "Drag to set the export frame · Ctrl/⌘+click an element to frame it",
       }[this.tool] || "";
+      // On an image there are no elements to wrap or point at.
+      if (this.imageMode) hint = hint.replace(/ · Ctrl\/⌘\+click[^·]*?(?= ·|$)/g, "").replace(/ · Alt = no snapping/, "");
       const px = `${Math.round(f.w * this.state.scale)}×${Math.round(f.h * this.state.scale)} px`;
       this.statusEl.innerHTML = `<b>${escapeXml(tool ? tool.label : "")}</b> · ${escapeXml(hint)} · Frame ${Math.round(f.w)}×${Math.round(f.h)} @${this.state.scale}× → ${px}`;
     }
@@ -574,6 +646,7 @@
 
     /** Deepest scene element under a client point (skipping html/body clones and pseudo spans). */
     _elementAt(clientX, clientY, parentLevels = 0) {
+      if (this.imageMode) return null; // an image has no elements
       const stack = this.shadow.elementsFromPoint(clientX, clientY);
       for (const el of stack) {
         if (!this.displayRoot.contains(el) || el === this.displayRoot) continue;
@@ -1121,7 +1194,7 @@
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (this.guidePanel.visible) {
-        if (key === "Escape") { e.preventDefault(); this.closeGuidePanel(); }
+        if (key === "Escape") { e.preventDefault(); if (!this.cancelGuideAnimation()) this.closeGuidePanel(); }
         e.stopImmediatePropagation();
         return;
       }
@@ -1157,7 +1230,7 @@
       else if (key === "q") this._toggleMenu("presets", this.dockEl.querySelector("[data-menu=presets]"));
       else if (key === "Control" || key === "Meta" || key === "Shift" || key === "Alt") handled = false;
       else {
-        const tool = TOOLS.find((t) => t.key === key);
+        const tool = this._tools().find((t) => t.key === key);
         if (tool) this._setTool(tool.id);
         else if (key === "[") this._cycleRedact();
         else handled = !e.altKey && key.length === 1; // swallow other printable keys from the page
@@ -1221,10 +1294,12 @@
 
     _setTool(id) {
       this._finishEdit();
-      this.tool = id;
+      const available = this._tools().some((t) => t.id === id);
+      this.tool = available ? id : "rect";
       if (id !== "select") this.selected = null;
       this.hover = null;
-      this._saveSettings();
+      // A page-only tool replaced on an image stays the remembered tool for pages.
+      if (available) this._saveSettings();
       this._renderAll();
     }
 
@@ -1232,7 +1307,7 @@
       PS.platform.storage.get(SETTINGS_KEY).then((cur) => {
         PS.platform.storage.set(SETTINGS_KEY, {
           ...(cur || {}), tool: this.tool, color: this.color, width: this.width, redactStyle: this.redactStyle,
-          textBg: this.textBg, scale: this.state.scale, frameStyle: this.state.frameStyle, dockPos: this.dockPos || null, saveAs: this.saveAs,
+          textBg: this.textBg, scale: this.imageMode ? (cur || {}).scale : this.state.scale, frameStyle: this.state.frameStyle, dockPos: this.dockPos || null, saveAs: this.saveAs,
           insetZoom: this.insetZoom, insetShape: this.insetShape, insetConnector: this.insetConnector, textSize: this.textSize,
           textColor: this.textColor, calloutColor: this.calloutColor, highlightColor: this.highlightColor,
           calloutSize: this.lastCalloutSize || null, style: this.teamStyle,
@@ -1355,6 +1430,11 @@
         return `<h4>Simplify the page</h4>` +
           FILTER_LABELS.map(([id, label, small]) => item(`data-filter="${id}"`, label, small, f.has(id))).join("") +
           item(`data-option="keepHeadings"`, "Keep headings & buttons readable", "Skeleton leaves UI labels as text", !!this.state.options.keepHeadings) +
+          item(`data-neutral-inkeep="1"`, "Neutral data also inside Keep", "Keep elements get demo values too", !!(this.state.options.neutral && this.state.options.neutral.inKeep)) +
+          `<h4>Crop to essentials</h4>` +
+          item(`data-crop="toggle"`, "Crop to essentials", "Cut the space between Keep elements and annotations", !!this.state.crop) +
+          `<div class="ps-row">${[["torn", "Torn edge"], ["dots", "Dots"]].map(([m, l]) =>
+            `<button class="ps-chip" data-crop-marker="${m}" aria-pressed="${!!this.state.crop && this.state.crop.marker === m}">${l}</button>`).join("")}</div>` +
           `<h4>Tips</h4><div class="ps-row" style="color:#9CA3AF">Mark the important part with Keep (K) to exempt it.</div>` +
           item(`data-action="clear-filters"`, "Clear all filters");
       }
@@ -1363,8 +1443,9 @@
         const presets = SIZE_PRESETS.map(([w, h]) => `<button class="ps-chip" data-preset="${w}x${h}">${w}×${h}</button>`).join("");
         const fs = this.state.frameStyle;
         return `<h4>Frame</h4>` +
-          item(`data-frame="viewport"`, "Visible area") + item(`data-frame="full"`, "Full page", `${this.scene.width}×${this.scene.height}`) +
-          item(`data-frame="pick"`, "Element…", "Then click an element (or Ctrl/⌘+click with any tool)") +
+          item(`data-frame="viewport"`, "Visible area") +
+          item(`data-frame="full"`, this.imageMode ? "Whole image" : "Full page", `${this.scene.width}×${this.scene.height}`) +
+          (this.imageMode ? "" : item(`data-frame="pick"`, "Element…", "Then click an element (or Ctrl/⌘+click with any tool)")) +
           `<h4>Fixed size</h4><div class="ps-row">${presets}</div>` +
           `<h4>Output scale</h4><div class="ps-row">${sc}</div>` +
           `<h4>Border</h4>` +
@@ -1375,6 +1456,17 @@
           item(`data-legend="1"`, "Legend below image", "Numbered callout labels under the shot", !!this.state.legend);
       }
       if (name === "save") {
+        if (this.imageMode) {
+          // No page to replay: the file restores these annotations on the same image (no pixels in it).
+          return item(`data-save="png"`, "Save PNG", "Ctrl+S") + item(`data-save="svg"`, "Save SVG", "Vector annotations over the image · Ctrl+Shift+S") +
+            `<h4>Annotations</h4>` +
+            item(`data-save="recipe"`, "Save annotations (.json)", "Reopen them on the same image later; the image is not included") +
+            item(`data-save="load"`, "Load annotations…") +
+            `<h4>Legend</h4>` +
+            item(`data-save="legend"`, "Copy legend (Markdown)", "Numbered list of callout labels") +
+            `<h4>Options</h4>` +
+            item(`data-saveas="1"`, "Ask where to save each file", "Off: straight to Downloads/palikkashot/", this.saveAs);
+        }
         return item(`data-save="png"`, "Save PNG", "Ctrl+S") + item(`data-save="svg"`, "Save SVG", "Vector annotations over the image · Ctrl+Shift+S") +
           `<h4>Recipe</h4>` +
           item(`data-save="recipe"`, "Save recipe (.json)", "Re-generate this shot later, also headless in CI") +
@@ -1459,6 +1551,9 @@
         this._refreshMenu();
         return;
       }
+      if (d.neutralInkeep) { this.toggleNeutralInKeep(); this._refreshMenu(); return; }
+      if (d.crop) { this.toggleCrop(); this._refreshMenu(); return; }
+      if (d.cropMarker) { this.setCropMarker(d.cropMarker); this._refreshMenu(); return; }
       if (d.action === "clear-filters") { this.commit("Clear filters", (s) => { s.filters = []; }); this._closeMenu(); return; }
       if (d.scale) { this.commit("Scale", (s) => { s.scale = Number(d.scale); }); this._saveSettings(); this._refreshMenu(); return; }
       if (d.preset) { const [w, h] = d.preset.split("x").map(Number); this.setFrameSize(w, h); this._closeMenu(); return; }
@@ -1540,12 +1635,46 @@
     // ── Commands (public: used by the dock, keyboard, tests) ───────────────
 
     toggleFilter(name) {
+      if (this.imageMode) return; // filters work on page elements
       this.commit(`Filter ${name}`, (s) => {
         s.filters = s.filters.includes(name) ? s.filters.filter((f) => f !== name) : s.filters.concat([name]);
       });
       if (name === "focus" && this.state.filters.includes("focus") && !this.state.keep.length) {
         this.toast("Focus needs Keep elements: press K and click what matters.", "info", 3500);
       }
+    }
+
+    toggleNeutralInKeep() {
+      this.commit("Neutral data in Keep", (s) => {
+        const n = { ...((s.options && s.options.neutral) || {}) };
+        if (n.inKeep) delete n.inKeep; else n.inKeep = true;
+        s.options = { ...s.options, neutral: n };
+        if (!Object.keys(n).length) delete s.options.neutral;
+      });
+    }
+
+    toggleCrop() {
+      this.commit("Crop to essentials", (s) => { s.crop = s.crop ? null : PS.crop.normalize({}); });
+      if (this.state.crop) {
+        const p = this._cropPlan();
+        if (p && !p.cut) this.toast(p.warnings[0] || "Nothing to crop: no gap between Keep elements and annotations is big enough.", "info", 3500);
+      }
+    }
+
+    setCropMarker(marker) {
+      this.commit("Crop marker", (s) => { s.crop = PS.crop.normalize({ ...(s.crop || {}), marker }); });
+    }
+
+    /** Crop plan of the current state (null when off): Keep rects as displayed in the stage. */
+    _cropPlan(doc = this._doc) {
+      const st = doc.state;
+      if (!st.crop) return null;
+      const rects = doc === this._doc
+        ? st.keep.map((id) => this._displayed(id)).filter(Boolean).map((el) => this._rectOf(el))
+        : null;
+      const region = st.frame || doc.scene.viewport;
+      if (rects) return PS.crop.plan(region, rects, this._displayAnnotationsFor(doc), st.crop);
+      return null;
     }
 
     setFrame(kind) {
@@ -1564,6 +1693,7 @@
     }
 
     scanPii() {
+      if (this.imageMode) return;
       const hits = PS.filters.scan(this.displayRoot);
       this.hits = hits.map((h) => {
         let rect;
@@ -1610,9 +1740,10 @@
       await this.assetsReady;
       const opts = {
         root: this.displayRoot, region: this._frame(), scale: this.state.scale, annotations: this._displayAnnotationsFor(this._doc),
-        assets: this.assets, frame: this.state.frameStyle, legend: !!this.state.legend,
+        assets: this.assets, frame: this.state.frameStyle, legend: !!this.state.legend, crop: this._cropPlan(),
       };
       if (format === "svg") return PS.render.renderSvg(this.scene, opts);
+      if (this.imageMode) return (await PS.render.render(this.scene, opts)).canvas; // no page to capture instead
       try {
         return (await PS.render.render(this.scene, opts)).canvas;
       } catch (err) {
@@ -1663,7 +1794,9 @@
 
     async save(format = "png") {
       try {
-        const base = `${PS.slug(this.scene.title || location.hostname)}-${PS.timestamp()}`;
+        // An image is named after its file (never the editor page's host: an extension id or the site).
+        const name = this.imageMode ? this.scene.title || "image" : this.scene.title || location.hostname;
+        const base = `${PS.slug(name)}-${PS.timestamp()}`;
         if (format === "recipe") {
           const json = JSON.stringify(this.recipe(), null, 2);
           await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, `palikkashot/${base}.recipe.json`, this.saveAs);
@@ -1696,6 +1829,7 @@
 
     /** The recipe for Save / Copy recipe, with the variants chosen in the Save menu (and an i18n skeleton). */
     recipe() {
+      if (this.imageMode) return PS.recipe.fromState(this.scene, this.state); // no page to render variants of
       const langs = this._variantLangsText().split(/[\s,;]+/).filter(Boolean)
         .map((l) => l.replace(/^([A-Za-z]{2,3})(?:[-_]([A-Za-z]{2}))?$/, (_, a, b) => a.toLowerCase() + (b ? `-${b.toUpperCase()}` : "")));
       return PS.recipe.withVariants(PS.recipe.fromState(this.scene, this.state), { dark: this.variantDark, langs, defaultLang: pageLang() });
@@ -1725,6 +1859,15 @@
 
     loadRecipe(recipe) {
       const { state, warnings } = PS.recipe.toState(this.scene, recipe);
+      if (this.imageMode) {
+        // A page recipe on an image: filters, Keep, element edits and crop need page elements.
+        if (state.filters.length || state.keep.length || state.ops.length || state.crop) warnings.push("page-only settings (Simplify, Keep, anonymize, crop) were skipped on this image");
+        Object.assign(state, { filters: [], keep: [], ops: [], crop: null, variants: null });
+        const src = recipe && recipe.source;
+        if (src && src.kind === "image" && src.sha256 && src.sha256 !== this.scene.image.sha256) {
+          warnings.unshift("these annotations were saved for a different image");
+        }
+      }
       if (state.variants) {
         this.variantDark = Array.isArray(state.variants.schemes) && state.variants.schemes.includes("dark");
         if (Array.isArray(state.variants.langs)) this.variantLangs = state.variants.langs.filter((l) => typeof l === "string").join(", ");
@@ -1744,7 +1887,11 @@
     }
 
     _setupLists() {
-      return { builtin: PS.style.BUILTIN_PRESETS, team: (this.teamStyle && this.teamStyle.presets) || [], mine: this.presets };
+      const lists = { builtin: PS.style.BUILTIN_PRESETS, team: (this.teamStyle && this.teamStyle.presets) || [], mine: this.presets };
+      if (!this.imageMode) return lists;
+      // On an image, setups that frame an element or ask for Keep elements cannot work.
+      const fits = (p) => p.then !== "keep" && p.then !== "frame-element" && p.frame !== "element";
+      return { builtin: lists.builtin.filter(fits), team: lists.team.filter(fits), mine: lists.mine.filter(fits) };
     }
 
     _setupKeys() {
@@ -1770,13 +1917,21 @@
     applySetup(preset) {
       if (!preset) return;
       const patch = PS.style.presetPatch(preset);
+      if (this.imageMode) {
+        // Filters, Keep elements and crop work on page elements: an image keeps only the output settings.
+        delete patch.state.filters;
+        if (patch.then === "keep" || patch.then === "frame-element") patch.then = null;
+        if (patch.frame === "element") patch.frame = undefined;
+      }
       const vp = { x: this.viewportEl.scrollLeft, y: this.viewportEl.scrollTop, w: this.viewportEl.clientWidth, h: this.viewportEl.clientHeight };
       let frame = null;
       if (patch.frame && typeof patch.frame === "object") frame = this._sizedFrame(patch.frame.w, patch.frame.h);
       else if (patch.frame === "viewport") frame = vp;
       else if (patch.frame === "full") frame = { x: 0, y: 0, w: this.scene.width, h: this.scene.height };
       this.commit(`Setup: ${preset.name}`, (s) => {
+        const opts = s.options;
         Object.assign(s, JSON.parse(JSON.stringify(patch.state)));
+        if (patch.state.options) s.options = { ...opts, ...patch.state.options }; // keep the neutral/brand options
         if (frame) s.frame = frame;
       });
       this.framePad = patch.pad ?? 16;
@@ -1851,11 +2006,12 @@
       const d = PS.style.toolDefaults(style);
       if (d.calloutSize !== undefined) { this.lastCalloutSize = d.calloutSize; delete d.calloutSize; }
       Object.assign(this, d);
-      if (style.frame || style.legend !== undefined) {
+      if (style.frame || style.legend !== undefined || style.neutral || style.theme) {
         this.commit("Team style", (s) => {
           if (style.frame && style.frame.style !== undefined) s.frameStyle = PS.style.resolveFrameStyle(style.frame.style);
           if (style.frame && style.frame.scale !== undefined) s.scale = style.frame.scale;
           if (style.legend !== undefined) s.legend = style.legend;
+          s.options = styleOptions(s.options, style);
         });
       }
       this._saveSettings();
@@ -1888,7 +2044,7 @@
         calloutSize: this.lastCalloutSize || undefined, calloutColor: this.calloutColor || undefined,
         highlightColor: this.highlightColor || undefined, insetZoom: this.insetZoom, insetShape: this.insetShape,
         insetConnector: this.insetConnector, frameStyle: this.state.frameStyle, scale: this.state.scale, legend: !!this.state.legend,
-        presets: this.presets,
+        presets: this.presets, neutral: this.teamStyle ? this.teamStyle.neutral : undefined, theme: this.teamStyle ? this.teamStyle.theme : undefined,
       });
     }
 
@@ -2040,7 +2196,7 @@
 
     /** Let the user interact with the live page, then snapshot again and re-anchor everything. */
     retake() {
-      if (this._doc.isStep) return;
+      if (this._doc.isStep || this.imageMode) return;
       this._retakeRecipe = PS.recipe.fromState(this.scene, this.state);
       this._suspend("retake");
     }
@@ -2049,7 +2205,7 @@
 
     /** Start (or continue) recording a guide. opts go to PS.Recorder (maxSteps, maxElements, …). */
     startRecording(opts = {}) {
-      if (this.recorder) return;
+      if (this.recorder || this.imageMode) return;
       const base = this._baseDoc || this._doc;
       const st = this._doc.state;
       if (!this._doc.isStep && (st.annotations.length || st.ops.length || st.filters.length)) this._persist(true);
@@ -2281,19 +2437,112 @@
 
     // ── Guide: output ──────────────────────────────────────────────────────
 
-    /** Render one step to a canvas (the active step included, from its state). opts: { scale, thumb } */
+    /**
+     * Render one step to a canvas (the active step included, from its state).
+     * opts: { scale, thumb, plain (no border, no legend; crop kept), full (return the whole render result) }
+     */
     async renderStep(step, opts = {}) {
       const scene = step.scene;
       if (!scene._aligned) { PS.snapshot.mountOffscreen(scene)(); scene._aligned = true; }
       const root = PS.recipe.derive(scene, step.state);
+      const crop = opts.thumb ? null : PS.recipe.cropPlan(root, { ...step.state, annotations: this._displayAnnotationsFor(step) }, step.state.frame || scene.viewport);
       await PS.snapshot.inlineAssets(PS.snapshot.collectAssetUrls(root), this._fetch, this.guide.assets);
       if (scene.fontCss == null) await PS.snapshot.collectFontCss(scene, this._fetch).catch(() => "");
+      const bare = opts.thumb || opts.plain;
       const out = await PS.render.render(scene, {
         root, region: step.state.frame || scene.viewport, scale: opts.scale || step.state.scale,
         annotations: this._displayAnnotationsFor(step), assets: this.guide.assets,
-        frame: opts.thumb ? null : step.state.frameStyle, legend: !opts.thumb && !!step.state.legend,
+        frame: bare ? null : step.state.frameStyle, legend: !bare && !!step.state.legend, crop,
       });
-      return out.canvas;
+      return opts.full ? out : out.canvas;
+    }
+
+    /** Animation settings of the guide panel (g.options.animation), validated. */
+    guideAnimationOptions() {
+      const a = (this.guide && this.guide.options.animation) || {};
+      const width = PS.animate.WIDTHS.includes(Number(a.width)) ? Number(a.width) : PS.animate.DEFAULTS.width;
+      const seconds = [1.5, 2.5, 4].includes(Number(a.seconds)) ? Number(a.seconds) : 2.5;
+      return { width, seconds, caption: a.caption !== false, pulse: a.pulse !== false };
+    }
+
+    get animating() { return !!this._animCtl; }
+
+    /** Cancel a running GIF export. True when there was one. */
+    cancelGuideAnimation() {
+      if (!this._animCtl) return false;
+      this._animCtl.abort();
+      return true;
+    }
+
+    /**
+     * Export the guide as one animated GIF: palikkashot/<guide>-<time>.gif. opts: PS.animate options (width, stepMs,
+     * pulse, caption, …). ctl: { signal, onProgress(fraction, stepLabel) }: 0–50% renders the steps, 50–100% encodes.
+     * Resolves to { name, bytes } when saved, null when cancelled, not started or failed (a toast says which).
+     */
+    async exportGuideAnimation(opts = {}, ctl = {}) {
+      const g = this.guide;
+      if (!g || !g.steps.length || this._exporting) return null;
+      this._exporting = true;
+      const ac = new AbortController();
+      if (ctl.signal) {
+        if (ctl.signal.aborted) ac.abort();
+        else ctl.signal.addEventListener("abort", () => ac.abort(), { once: true });
+      }
+      this._animCtl = ac;
+      const report = (v, label) => { if (ctl.onProgress) ctl.onProgress(v, label); };
+      const freeSteps = () => { for (const s of steps.splice(0)) { s.canvas.width = 0; s.canvas.height = 0; } };
+      const name = `palikkashot/${PS.slug(g.title || location.hostname)}-${PS.timestamp()}.gif`;
+      // The steps as they are now: the panel stays usable (reorder, delete) while the GIF is made.
+      const list = g.steps.slice();
+      const steps = [];
+      try {
+        const n = list.length;
+        PS.animate.checkBudget(n, opts);
+        for (let i = 0; i < n; i++) {
+          if (ac.signal.aborted || this.guide !== g) throw new DOMException("Cancelled", "AbortError");
+          report(i / n / 2, `Step ${i + 1}/${n}`);
+          const st = list[i];
+          const out = await this.renderStep(st, { plain: true, full: true });
+          const m = out.annotations.find((a) => a.id === st.markerId && a.type === "callout");
+          const small = PS.animate.shrink(out.canvas, opts);
+          if (small.canvas !== out.canvas) { out.canvas.width = 0; out.canvas.height = 0; }
+          const k = out.scale * small.k;
+          steps.push({
+            canvas: small.canvas, caption: this.stepInstruction(st),
+            spot: m ? { x: (m.cx - out.region.x) * k, y: (m.cy - out.region.y) * k, r: m.r * k } : null,
+          });
+        }
+        report(0.5, "Encoding");
+        const res = await PS.animate.animateSteps(steps, opts, {
+          signal: ac.signal, onProgress: (v) => report(0.5 + v / 2, "Encoding"),
+        });
+        freeSteps();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(res.blob);
+        });
+        if (ac.signal.aborted) throw new DOMException("Cancelled", "AbortError");
+        if (!(await PS.platform.download(dataUrl, name, this.saveAs))) {
+          this.toast("Save cancelled.", "info", 1500);
+          return null;
+        }
+        this.toast(`Saved ${name.split("/").pop()} (${Math.max(1, Math.round(res.bytes.length / 1024))} KB)`, "success", 4000);
+        return { name, bytes: res.bytes.length };
+      } catch (err) {
+        if (err && err.name === "AbortError") this.toast("GIF export cancelled.", "info", 2000);
+        else if (err && err.code === "too-large") this.toast(`${err.message} (Export folder has no size limit.)`, "error", 6000);
+        else {
+          console.error("[Palikkashot] GIF export failed", err);
+          this.toast(`GIF export failed: ${err && err.message}`, "error", 4000);
+        }
+        return null;
+      } finally {
+        freeSteps();
+        this._exporting = false;
+        this._animCtl = null;
+      }
     }
 
     guideMarkdown() {
@@ -2332,7 +2581,8 @@
           canvas.width = 0;
           canvas.height = 0;
           if (g.options.includeRecipes) {
-            const recipe = PS.recipe.fromState(st.scene, { ...st.state, annotations: this._displayAnnotationsFor(st) });
+            const recipe = PS.recipe.fromState(st.scene, { ...st.state, annotations: this._displayAnnotationsFor(st) },
+              { guide: { step: i + 1, of: n, markerId: st.markerId } });
             const json = JSON.stringify(recipe, null, 2);
             await PS.platform.download(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`,
               dir + PS.guide.fileName(i + 1, n, "recipe.json"), false);
@@ -2351,7 +2601,7 @@
     }
 
     async _startupNotices() {
-      const gone = await PS.platform.storage.get(INTERRUPTED_KEY);
+      const gone = this.imageMode ? null : await PS.platform.storage.get(INTERRUPTED_KEY);
       if (gone && gone.steps) {
         PS.platform.storage.set(INTERRUPTED_KEY, null);
         this.toast(`Recording on “${gone.title}” ended when the page navigated away (${plural(gone.steps, "step")} lost). ` +
@@ -2383,19 +2633,23 @@
 
     _toggleHelp() {
       if (!this.helpEl.hidden) { this.helpEl.hidden = true; return; }
-      const rows = TOOLS.map((t) => [t.key.toUpperCase(), t.label]).concat([
-        ["Ctrl/⌘+click", "Wrap, point at or frame the element under the cursor (Shift: its parent)"],
+      const image = this.imageMode;
+      const rows = this._tools().map((t) => [t.key.toUpperCase(), t.label]).concat([
+        ...(image ? [] : [["Ctrl/⌘+click", "Wrap, point at or frame the element under the cursor (Shift: its parent)"]]),
         ["Shift+drag", "Square / circle"],
         ["Del", "Delete selection"], ["Arrows", "Nudge (Shift: 10 px)"], ["Ctrl+D", "Duplicate"],
         ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"], ["Ctrl+C", "Copy image"], ["Ctrl+S / Ctrl+Shift+S", "Save PNG / SVG"],
         ["[", "Cycle redaction style (solid, pixelate, blur)"], ["Double-click", "Edit a text label, or a callout's legend label"],
         ["+ / −", "Change the selected callout's number, or the selected inset's zoom"],
         ["Q", "Setups: one-click frame, scale, border and filters (1–9 applies one)"],
-        ["Record (dock)", "Record a guide: use the page, every click becomes a step"],
+        ...(image ? [] : [["Record (dock)", "Record a guide: use the page, every click becomes a step"]]),
         ["Esc", "Cancel, deselect, then close"],
       ]);
-      this.helpEl.firstElementChild.innerHTML = `<h3>Palikkashot: frozen copy of the page</h3>` +
-        `<p style="color:#9CA3AF;margin:0 0 12px">Everything happens on a snapshot; the real page is never changed. Recipes remember elements, not pixels, so shots can be regenerated after UI changes.</p>` +
+      this.helpEl.firstElementChild.innerHTML = (image
+        ? `<h3>Palikkashot: annotate an image</h3>` +
+          `<p style="color:#9CA3AF;margin:0 0 12px">The image stays in this browser. Redactions are burned into the exported pixels.</p>`
+        : `<h3>Palikkashot: frozen copy of the page</h3>` +
+          `<p style="color:#9CA3AF;margin:0 0 12px">Everything happens on a snapshot; the real page is never changed. Recipes remember elements, not pixels, so shots can be regenerated after UI changes.</p>`) +
         `<dl>${rows.map(([k, v]) => `<dt>${escapeXml(k)}</dt><dd>${escapeXml(v)}</dd>`).join("")}</dl>`;
       this.helpEl.hidden = false;
     }

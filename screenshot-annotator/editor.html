@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palikkashot: annotate an image</title>
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="ui/editor.css">
+<!-- Static script tags (extension pages allow no inline scripts): background.js CONTENT_FILES without
+     ui/main.js, then ui/editor.js. tests/test_site.py checks that the list matches. -->
+<script src="engine/core.js" defer></script>
+<script src="engine/annotations.js" defer></script>
+<script src="engine/anonymize.js" defer></script>
+<script src="engine/neutral.js" defer></script>
+<script src="engine/snapshot.js" defer></script>
+<script src="engine/brand.js" defer></script>
+<script src="engine/filters.js" defer></script>
+<script src="engine/crop.js" defer></script>
+<script src="engine/render.js" defer></script>
+<script src="engine/image.js" defer></script>
+<script src="engine/anchor.js" defer></script>
+<script src="engine/recipe.js" defer></script>
+<script src="engine/legend.js" defer></script>
+<script src="engine/style.js" defer></script>
+<script src="engine/guide.js" defer></script>
+<script src="engine/animate.js" defer></script>
+<script src="platform.js" defer></script>
+<script src="ui/icons.js" defer></script>
+<script src="ui/styles.js" defer></script>
+<script src="ui/recorder.js" defer></script>
+<script src="ui/guide-panel.js" defer></script>
+<script src="ui/stage.js" defer></script>
+<script src="ui/editor.js" defer></script>
+</head>
+<body class="ps-editor-page">
+<main data-ps-editor>
+  <h1>Annotate an image</h1>
+  <p class="ps-editor-lead">Paste a screenshot, drop an image file, or choose one. Then draw, number, magnify and redact as on any page.</p>
+  <div class="ps-drop" data-ps-drop tabindex="0" role="group" aria-label="Image drop zone">
+    <p class="ps-drop-title">Paste (Ctrl+V or ⌘+V) or drop an image here</p>
+    <p class="ps-drop-hint">PNG, JPEG, WebP, GIF, AVIF or BMP</p>
+    <label class="ps-file-button">Choose an image… <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" data-ps-file></label>
+  </div>
+  <div class="ps-editor-options">
+    <label for="ps-density">Pixel density</label>
+    <select id="ps-density" data-ps-density>
+      <option value="auto">Auto (from the file)</option>
+      <option value="1">1× (standard screen)</option>
+      <option value="2">2× (Retina, HiDPI)</option>
+      <option value="3">3×</option>
+    </select>
+  </div>
+  <p data-ps-error role="alert" hidden></p>
+  <p class="ps-editor-privacy">Your image never leaves the browser.</p>
+  <p class="ps-editor-notes">A 2× screenshot opens at half its pixel size and saves at full resolution. Transparent areas get a white background.
+    Annotations are remembered for the last 30 images (by a fingerprint of the file, never the pixels).</p>
+</main>
+</body>
+</html>

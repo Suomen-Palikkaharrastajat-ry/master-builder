@@ -50,7 +50,7 @@ by `deploy/fetch-content.sh`. Local development uses `template/` (bundled exampl
 | `deploy/` | CI/CD shell scripts: `fetch-content.sh`, `inject-build-meta.sh`, `patch-tailwind-resolver.mjs`, `smoke-test.sh` |
 | `review/` | elm-review config with 4 LLM-optimised rules |
 | `admin-app/` | Standalone SPA — browser-based content editor via GitHub API (not wired up yet) |
-| `screenshot-annotator/` | Palikkashot: Chrome/Firefox MV3 extension for documentation screenshots (snapshot → annotate, simplify, anonymize → PNG/SVG/recipe) plus a headless recipe runner. Own `Makefile`: `make test` (headless Chromium via `playwright-python`), `make dist`. See its `README.md` |
+| `screenshot-annotator/` | Palikkashot: Chrome/Firefox MV3 extension for documentation screenshots (snapshot → annotate, simplify, anonymize → PNG/SVG/recipe; record a guide → Markdown folder or animated GIF; or annotate a pasted/dropped image in `editor.html`) plus a headless recipe runner. Own `Makefile`: `make test` (headless Chromium via `playwright-python`), `make dist`. See its `README.md` |
 
 ## Makefile targets
 
