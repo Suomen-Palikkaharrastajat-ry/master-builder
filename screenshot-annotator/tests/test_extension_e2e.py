@@ -5,6 +5,7 @@ PS_E2E controls what happens when Chromium cannot load the unpacked extension at
 - `optional`: the suite is skipped with the launch error as the reason, also printed as a GitHub Actions
   warning annotation, so a skip is never silent. Failures after the extension has loaded always fail.
 """
+import base64
 import os
 import sys
 import tempfile
@@ -13,7 +14,7 @@ import unittest
 
 from playwright.sync_api import sync_playwright
 
-from helpers import LAUNCH_ARGS, ROOT, decode_png, start_server
+from helpers import LAUNCH_ARGS, ROOT, decode_png, fixture_png, start_server
 
 BODY_HASH = "() => document.body.outerHTML.length + ':' + [...document.body.outerHTML].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)"
 
@@ -104,15 +105,9 @@ class ExtensionE2ETest(unittest.TestCase):
         self.assertGreater(px[i], 200, "cross-origin image must be rendered")
 
         # Save PNG through the downloads API.
+        after = self.last_download_id()
         self.page.keyboard.press("Control+s")
-        item = None
-        for _ in range(50):
-            items = self.sw.evaluate("chrome.downloads.search({ orderBy: ['-startTime'] })")
-            if items and items[0]["state"] == "complete":
-                item = items[0]
-                break
-            time.sleep(0.1)
-        self.assertIsNotNone(item, "download did not complete")
+        [item] = self.wait_downloads(after, 1)
         self.assertEqual(item["mime"], "image/png")
         with open(item["filename"], "rb") as fh:  # Playwright stores downloads under a GUID name
             self.assertEqual(decode_png(fh.read())[:2], (1000, 700))
@@ -140,14 +135,9 @@ class ExtensionE2ETest(unittest.TestCase):
         self.toggle()  # the toolbar shortcut stops the recording
         self.page.wait_for_selector(".ps-guide:not([hidden]) .ps-guide-row")
         self.assertEqual(self.page.locator(".ps-guide-row").count(), 2)
+        after = self.last_download_id()
         self.page.click("[data-guide-act=export]")
-        items = []
-        for _ in range(100):
-            names = self.sw.evaluate("globalThis.__dlNames")
-            items = self.sw.evaluate("chrome.downloads.search({ orderBy: ['-startTime'], limit: 3 })")
-            if len(names) == 3 and all(i["state"] == "complete" for i in items):
-                break
-            time.sleep(0.1)
+        items = self.wait_downloads(after, 3)
         names = self.sw.evaluate("globalThis.__dlNames")
         self.assertEqual(len(names), 3, names)
         folder = names[0].rsplit("/", 1)[0]
@@ -171,6 +161,87 @@ class ExtensionE2ETest(unittest.TestCase):
         self.page.click(".ps-toast [data-toast='0']")
         self.page.wait_for_selector("#palikkashot-host", state="detached")
         self.assertFalse(self.page.evaluate("() => document.getElementById('step2').hidden"), "the page handled the clicks")
+        self.assertEqual(self.errors, [])
+
+    def last_download_id(self):
+        """The id of the newest download so far (0: none). Download ids only grow, so later ones are this test's."""
+        return self.sw.evaluate("chrome.downloads.search({}).then((l) => l.reduce((m, i) => Math.max(m, i.id), 0))")
+
+    def wait_downloads(self, after, count):
+        """The `count` downloads started after id `after`, oldest first, once all of them are complete."""
+        items = []
+        for _ in range(150):
+            items = self.sw.evaluate("(after) => chrome.downloads.search({}).then((l) => l.filter((i) => i.id > after)"
+                                     ".sort((a, b) => a.id - b.id))", after)
+            if len(items) >= count and all(i["state"] == "complete" for i in items):
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(items), count, f"expected {count} new download(s): {items}")
+        self.assertTrue(all(i["state"] == "complete" for i in items), f"download did not complete: {items}")
+        return items
+
+    def test_image_editor_page_opens_a_file_and_saves(self):
+        ext_id = self.sw.url.split("/")[2]
+        editor = self.ctx.new_page()
+        editor.on("pageerror", lambda e: self.errors.append(str(e)))
+        editor.goto(f"chrome-extension://{ext_id}/editor.html", wait_until="load")
+        self.assertTrue(editor.evaluate("Palikkashot.platform.isExtension"))
+        editor.set_input_files("[data-ps-file]", files=[{"name": "shot.png", "mimeType": "image/png", "buffer": fixture_png()}])
+        editor.wait_for_selector("#palikkashot-host .ps-dock")
+        after = self.last_download_id()
+        editor.keyboard.press("Control+s")
+        [item] = self.wait_downloads(after, 1)
+        self.assertEqual(item["mime"], "image/png")
+        with open(item["filename"], "rb") as fh:
+            self.assertEqual(decode_png(fh.read())[:2], (400, 300))
+        editor.close()
+        self.assertEqual(self.errors, [])
+
+    def test_context_menu_opens_a_cross_origin_image_in_the_editor(self):
+        src = f"{self.nocors}/tests/fixtures/photo.png"
+        with self.ctx.expect_page() as info:
+            self.sw.evaluate("(src) => palikkashotOpenEditor({ srcUrl: src, menuItemId: 'palikkashot-annotate-image' })", src)
+        editor = info.value
+        editor.on("pageerror", lambda e: self.errors.append(str(e)))
+        editor.wait_for_selector("#palikkashot-host .ps-dock", timeout=15000)
+        scene = editor.evaluate("() => { const s = Palikkashot.ui.current.scene; return [s.title, s.width, s.image.naturalWidth]; }")
+        self.assertEqual(scene[0], "photo")
+        self.assertGreater(scene[2], 0)
+        editor.close()
+        self.assertEqual(self.errors, [])
+
+    def test_context_menu_hands_a_data_image_over_once(self):
+        src = "data:image/png;base64," + base64.b64encode(fixture_png()).decode("ascii")
+        with self.ctx.expect_page() as info:
+            self.sw.evaluate("(src) => palikkashotOpenEditor({ srcUrl: src, menuItemId: 'palikkashot-annotate-image' })", src)
+        editor = info.value
+        editor.on("pageerror", lambda e: self.errors.append(str(e)))
+        editor.wait_for_selector("#palikkashot-host .ps-dock", timeout=15000)
+        self.assertEqual(editor.evaluate("() => Palikkashot.ui.current.scene.width"), 400)
+        self.assertIsNone(self.sw.evaluate("chrome.storage.session.get('pendingImage').then((r) => r.pendingImage || null)"))
+        editor.close()
+        # A handover nobody picked up is dropped when the editor opens for something else.
+        self.sw.evaluate("chrome.storage.session.set({ pendingImage: { dataUrl: 'data:image/png;base64,AAAA', name: null } })")
+        with self.ctx.expect_page() as info:
+            self.sw.evaluate("palikkashotOpenEditor({ menuItemId: 'palikkashot-image-editor' })")
+        editor = info.value
+        editor.wait_for_function("() => !!(window.Palikkashot && Palikkashot.editor && Palikkashot.editor.mounted)")
+        self.assertIsNone(self.sw.evaluate("chrome.storage.session.get('pendingImage').then((r) => r.pendingImage || null)"))
+        self.assertTrue(editor.evaluate("() => document.querySelector('[data-ps-error]').hidden"))
+        self.assertEqual(editor.locator("#palikkashot-host").count(), 0)
+        editor.close()
+        self.assertEqual(self.errors, [])
+
+    def test_context_menu_explains_an_image_it_cannot_open(self):
+        for src, text in (("blob:https://example.org/1", "exists only inside the page"), ("file:///tmp/a.png", "Could not load the image")):
+            with self.ctx.expect_page() as info:
+                self.sw.evaluate("(src) => palikkashotOpenEditor({ srcUrl: src, menuItemId: 'palikkashot-annotate-image' })", src)
+            editor = info.value
+            editor.on("pageerror", lambda e: self.errors.append(str(e)))
+            editor.wait_for_selector("[data-ps-error]:not([hidden])")
+            self.assertIn(text, editor.text_content("[data-ps-error]"), src)
+            self.assertEqual(editor.locator("#palikkashot-host").count(), 0)
+            editor.close()
         self.assertEqual(self.errors, [])
 
     def test_toolbar_icon_toggle_twice_reuses_injection(self):

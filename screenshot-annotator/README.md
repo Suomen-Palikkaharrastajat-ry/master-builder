@@ -87,11 +87,28 @@ so the live page is never modified.
   Copy legend* copies the labels as a numbered Markdown list. *Frame size ▸ Legend below image*
   draws them under the shot, in PNG and SVG. In a guide, the step marker's label is the step's
   instruction.
-- Annotations are remembered per page; reopening offers to restore the last setup.
+- **Annotate any image**: right-click the toolbar icon ▸ *Annotate an image…* (or right-click an image on a
+  page ▸ *Annotate image with Palikkashot*) opens the image editor (`editor.html`). Paste a screenshot from
+  anywhere (Ctrl/⌘+V), drop a file or choose one: PNG, JPEG, WebP, GIF, AVIF or BMP up to 16384 px per side and
+  64 megapixels (no SVG). The same stage opens on the image, without the tools that need page elements
+  (Simplify, anonymize, keep, hide, edit text, find personal data, Ctrl/⌘+click, retake, record). *Pixel density*
+  (auto from a PNG's pHYs, or 1×/2×/3×) shows a 2× screenshot at half size; the output scale starts at the
+  density, so the export keeps every original pixel. Transparent areas get a white background. Annotations are
+  remembered for the last 30 images, keyed by the file's SHA-256 (never the pixels); *Save ▸ Save annotations*
+  writes them as a recipe with `url: null` and `source: { kind: "image", … }`, which the headless runner reports
+  as a failed recipe (there is no page to replay). The website has the same editor without installing anything:
+  `demo/image.html`.
+- Annotations are remembered per page (per image in the image editor); reopening offers to restore the last setup.
 
 Press `?` in the stage for all shortcuts. `+` and `−` change the selected callout's number. Tool
 letters only work while the stage is open, and key presses never reach the page underneath.
 While a guide is recording, the stage is out of the way and the page gets every key and click.
+
+Permissions: `activeTab` and `scripting` inject the stage when you open it (there is no always-on content
+script), `<all_urls>` host access lets the background read cross-origin images and fonts for the copy and the
+image editor, `storage` keeps settings, setups and remembered annotations, `downloads` and `clipboardWrite` save
+and copy images, and `contextMenus` adds *Annotate an image…* to the toolbar icon's menu and *Annotate image with
+Palikkashot* to images. Nothing is sent anywhere.
 
 ## Regenerating screenshots headless
 
@@ -261,11 +278,12 @@ served on port 1234:
 
 | Path | Purpose |
 |---|---|
-| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `neutral` (volatile values → demo values), `brand` (palette + contrast), `crop` (crop to essentials), `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `recipe` |
-| `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), its CSS (`styles.js`), the guide recorder (`recorder.js`) and panel (`guide-panel.js`), icons, content entry (`main.js`) |
+| `engine/` | Pure engine, with no extension APIs, injectable into any page: `snapshot` (clone + style inlining), `filters`, `anonymize`, `neutral` (volatile values → demo values), `brand` (palette + contrast), `crop` (crop to essentials), `annotations`, `render` (foreignObject → canvas, redaction burn-in, insets, SVG), `image` (any image file → scene, density, size limits), `anchor` (incl. neighbour-safe frame padding), `legend` (callout labels), `style` (team style files, setups), `guide` (instruction text, step frames, guide Markdown), `recipe` |
+| `ui/` | The stage: shadow-root overlay, dock, tools, menus (`stage.js`), its CSS (`styles.js`), the guide recorder (`recorder.js`) and panel (`guide-panel.js`), icons, content entry (`main.js`), the image editor's drop zone (`editor.js`, `editor.css`) |
+| `editor.html` | The extension's image editor page: static script tags in `CONTENT_FILES` order (without `ui/main.js`) plus `ui/editor.js`; `tests/test_site.py` checks the list |
 | `background.js` `CONTENT_FILES` | The one list of content scripts in load order. The tests and the runner read it |
 | `platform.js` | The only content-side file that touches `chrome.*`/`browser.*`; falls back to web APIs in tests |
-| `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads |
+| `background.js` | Injection on demand, `captureVisibleTab`, cross-origin asset fetch, downloads, the image context menus |
 | `runner/` | Headless recipe runner (`palikkashot_run.py`), drift check (`drift.py`, `compare.js`), variants (`variants.py`) |
 | `tests/` | `unittest` + Playwright suites and fixtures |
 | `site/` | The website: `build.py` (stdlib), page templates, CSS, the live demo app and the docs. Built into `_site/` |

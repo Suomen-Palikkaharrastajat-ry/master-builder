@@ -32,6 +32,7 @@
     "display-name": "Näyttönimi", "notifications": "Ilmoitukset", "new-events": "Uudet tapahtumat",
     "swap-reminders": "Vaihtotorimuistutukset", "save-settings": "Tallenna asetukset",
     "try": "Kokeile Palikkashotia", "or-press": "tai paina", "tab-only": "Toimii vain tässä välilehdessä; mitään ei lähetetä.",
+    "launcher-image": "Merkitse oma kuvasi",
     "launcher-more": "Ohjeen vienti tallentaa useita tiedostoja, joten salli useat lataukset, jos selain kysyy.",
     "msg-invalid": "Täytä nimesi ja toimiva sähköpostiosoite.",
     "msg-thanks": "Kiitos! Olet ilmoittautunut tapahtumaan {event}. (Demo: mitään ei lähetetty.)",

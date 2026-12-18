@@ -12,6 +12,7 @@ Standard library only, so it runs anywhere `make` does. It copies files and fill
   the packages that `make dist` built.
 - `<!-- @scripts -->` becomes one <script> per extension content script, in the order of
   background.js CONTENT_FILES (the single source), without the extension-only entry ui/main.js.
+- `<!-- @editor-scripts -->` becomes the image editor's stylesheet and script (EDITOR_FILES), after `@scripts`.
 - `<!-- @tools -->` becomes the table of stage tools and their keys, read from ui/stage.js TOOLS.
 - Docs screenshots: `<!-- @shot NAME | alt text | optional caption -->` and `<!-- @snippet NAME.md -->`.
   With `--shots DIR` (made by site/tools/shots.py, see `make pages`) they become an image in docs/img/
@@ -47,6 +48,8 @@ LOGOS = {
 }
 # Not needed in a plain page: wires extension messages only.
 EXTENSION_ONLY = {"ui/main.js"}
+# The image editor (demo/image.html; the extension's editor.html loads the same files), copied next to the scripts.
+EDITOR_FILES = ["ui/editor.js", "ui/editor.css"]
 ABSOLUTE_URL = re.compile(r"""\b(?:href|src|action|srcset)\s*=\s*["']/(?!/)|url\(\s*["']?/(?!/)""")
 
 
@@ -194,6 +197,9 @@ def render_page_text(text: str, rel: Path, values: dict[str, str], shots: Shots 
     root = "../" * (len(rel.parts) - 1) or "./"
     scripts = "\n".join(f'<script src="palikkashot/{f}" defer></script>' for f in demo_scripts())
     text = text.replace("<!-- @scripts -->", scripts)
+    editor = "\n".join(f'<link rel="stylesheet" href="palikkashot/{f}">' if f.endswith(".css") else f'<script src="palikkashot/{f}" defer></script>'
+                       for f in EDITOR_FILES)
+    text = text.replace("<!-- @editor-scripts -->", editor)
     if "<!-- @tools -->" in text:
         text = text.replace("<!-- @tools -->", tools_table())
     text = SHOT.sub(lambda m: shots.shot(m, root, str(rel)), text)
@@ -244,7 +250,7 @@ def build(out: Path, artifacts: Path, shots_dir: Path | None = None) -> Path:
         (out / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, out / dest)
 
-    for f in demo_scripts():
+    for f in demo_scripts() + EDITOR_FILES:
         (out / "demo/palikkashot" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / f, out / "demo/palikkashot" / f)
 

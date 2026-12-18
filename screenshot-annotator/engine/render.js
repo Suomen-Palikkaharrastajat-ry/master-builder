@@ -10,6 +10,9 @@
  * magnifier can never show what a redaction hides. Layers: page → redactions → inset connectors →
  * inset pixels → all other annotations.
  *
+ * An image scene (image.js: a pasted, dropped or picked image) has no markup: its decoded pixels are drawn
+ * directly, so at scale = density the output is a pixel-exact copy, with everything else unchanged.
+ *
  * Crop to essentials (crop.js) cuts horizontal bands out of the page pixels after the redactions are burned
  * in, then draws the annotations moved with their segments: a cut only ever removes pixels.
  */
@@ -29,6 +32,11 @@
       img.onerror = () => reject(new Error("Could not load rendered SVG image"));
       img.src = src;
     });
+  }
+
+  /** An image scene (image.js) renders its decoded pixels instead of serialized markup. */
+  function isImage(scene) {
+    return !!(PS.image && PS.image.isImageScene(scene));
   }
 
   function svgDataUrl(markup) {
@@ -119,8 +127,19 @@
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = opts.background || scene.background || "#ffffff";
     ctx.fillRect(0, 0, pw, ph);
-    const img = await loadImage(svgDataUrl(sceneSvg(opts.xml, scene, region, scale, opts.fontCss ?? scene.fontCss)));
-    ctx.drawImage(img, 0, 0, pw, ph);
+    if (isImage(scene)) {
+      // An image scene (image.js): draw the decoded pixels directly. At scale = density this is a 1:1 copy.
+      // Natural size / scene size rather than the density: an odd pixel size rounds the scene size, and the
+      // source rect must stay inside the image (no blank edge).
+      const im = scene.image;
+      const kx = im.naturalWidth / scene.width, ky = im.naturalHeight / scene.height;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(im.el, region.x * kx, region.y * ky, region.w * kx, region.h * ky, 0, 0, pw, ph);
+    } else {
+      const img = await loadImage(svgDataUrl(sceneSvg(opts.xml, scene, region, scale, opts.fontCss ?? scene.fontCss)));
+      ctx.drawImage(img, 0, 0, pw, ph);
+    }
     const sx = pw / region.w, sy = ph / region.h;
     const toPx = (r) => ({ x: (r.x - region.x) * sx, y: (r.y - region.y) * sy, w: r.w * sx, h: r.h * sy });
     const touching = (opts.redactions || []).filter((a) => PS.rectsIntersect(a, region));
@@ -186,8 +205,8 @@
     const annotations = cut ? (opts.annotations || []).map((a) => PS.crop.mapAnnotation(cut, a)) : (opts.annotations || []);
     const outRegion = cut ? { x: region.x, y: region.y, w: region.w, h: cut.height } : region;
 
-    // Serialized once: the page and every inset render from the same markup.
-    const xml = prepareXml(source, opts.assets);
+    // Serialized once: the page and every inset render from the same markup (an image scene has none).
+    const xml = isImage(scene) ? null : prepareXml(source, opts.assets);
     const redactions = (opts.annotations || []).filter((a) => a.type === "redact");
     let canvas = await renderRegion(scene, { xml, region, scale, redactions, fontCss });
     if (cut) canvas = PS.crop.stitch(canvas, region, cut, scale, opts.scheme);

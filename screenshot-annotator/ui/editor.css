@@ -1,0 +1,91 @@
+/* Palikkashot image editor: the drop zone page (editor.html in the extension, demo/image.html on the website).
+ * Brand colours from the design tokens; the stage itself brings its own styles (ui/styles.js). */
+
+.ps-editor-page {
+  margin: 0;
+  min-height: 100vh;
+  background: #F9FAFB;
+  color: #05131D;
+  font-family: Outfit, system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+.ps-editor-page main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+}
+.ps-editor-page h1 { font-size: 1.875rem; font-weight: 700; margin: 0 0 0.5rem; }
+.ps-editor-page .ps-editor-lead { color: #6B7280; margin: 0 0 1.5rem; }
+
+[data-ps-drop] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 16rem;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+  border: 2px dashed #9CA3AF;
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: #05131D;
+  text-align: center;
+}
+[data-ps-drop]:focus-visible { outline: 2px solid #05131D; outline-offset: 2px; }
+[data-ps-drop].ps-drop-active { border-color: #05131D; background: #FEF7DA; }
+.ps-drop-title { font-size: 1.25rem; font-weight: 600; margin: 0; }
+.ps-drop-hint { color: #6B7280; margin: 0; }
+
+.ps-file-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.25rem;
+  border-radius: 8px;
+  background: #FAC80A;
+  color: #05131D;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ps-file-button:focus-within { outline: 2px solid #05131D; outline-offset: 2px; }
+.ps-file-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ps-editor-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+.ps-editor-options select {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid #E5E7EB;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #05131D;
+  font: inherit;
+}
+.ps-editor-options select:focus-visible { outline: 2px solid #05131D; outline-offset: 2px; }
+
+[data-ps-error] {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #C91A09;
+  border-radius: 4px;
+  background: #FDECEA;
+  color: #05131D;
+}
+[data-ps-error][hidden] { display: none; }
+
+.ps-editor-privacy { color: #237841; font-weight: 600; }
+.ps-editor-notes { color: #6B7280; font-size: 0.875rem; }

@@ -83,9 +83,25 @@
     },
   };
 
+  /**
+   * An image handed over by the background's context menu (a data: URL it could not put in the editor's URL):
+   * { dataUrl, name } read once from storage.session and cleared. Always null outside the extension.
+   */
+  async function takePendingImage() {
+    if (!ext || !ext.storage || !ext.storage.session) return null;
+    try {
+      const r = await ext.storage.session.get("pendingImage");
+      const img = r && r.pendingImage;
+      if (img) await ext.storage.session.remove("pendingImage");
+      return img && typeof img.dataUrl === "string" ? img : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function onMessage(handler) {
     if (ext) ext.runtime.onMessage.addListener(handler);
   }
 
-  PS.platform = { isExtension: !!ext, captureVisible, fetchAsset, download, storage, onMessage };
+  PS.platform = { isExtension: !!ext, captureVisible, fetchAsset, download, storage, takePendingImage, onMessage };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));

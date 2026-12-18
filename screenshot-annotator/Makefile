@@ -31,7 +31,7 @@ SHOTS     ?= $(SRC_DIR)_shots
 PORT      ?= 8000
 
 # Everything the extension needs at runtime (tests, runner and build files stay out of the packages).
-PACKAGE   := manifest.json background.js platform.js engine ui icons
+PACKAGE   := manifest.json background.js platform.js editor.html engine ui icons
 
 .PHONY: help test lint dist dist-firefox dist-chrome site site-shots pages site-recipes site-serve shots shots-check clean
 

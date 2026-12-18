@@ -200,6 +200,7 @@ td:last-child, th:last-child { text-align: right; }
 .demo-launcher .btn { width: 100%; background: var(--brand-yellow); border-color: var(--brand-yellow); color: var(--brand); }
 .demo-launcher .btn:hover { box-shadow: 0 0 0 3px var(--text-on-dark); }
 .demo-launcher p { margin: 0.5rem 0 0; }
+.demo-launcher a { color: var(--text-on-dark); }
 .launcher-error { color: var(--brand-yellow); font-weight: 600; }
 @media (max-width: 640px) {
   .demo-launcher { left: 1rem; max-width: none; }

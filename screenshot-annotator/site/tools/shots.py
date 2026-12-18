@@ -13,7 +13,10 @@
    the team style dialog, an inset being edited, guide recording and the guide panel). The annotated dock image is itself a Palikkashot recipe:
    numbered callouts and a legend over a screenshot of the dock.
 
-4. Team style: the recipes in site/shots-styled/ leave colours and sizes out and are rendered with
+4. Image editor: the rendered simplify-original.png is opened in the web image editor (demo/image.html) like a
+   pasted screenshot, with two numbered callouts and a pixelated redaction (ui-image-editor.png).
+
+5. Team style: the recipes in site/shots-styled/ leave colours and sizes out and are rendered with
    `--style site/shots-styled/team-style.json`; the style file itself is copied out as a docs snippet.
 
 Output: <out>/*.png, <out>/*.md and team-style.json, which `site/build.py --shots <out>` puts into the docs pages.
@@ -23,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -256,6 +260,55 @@ def ui_shots(browser, base: str, out: Path) -> None:
     page.context.close()
 
 
+# Where the profile card, the personal ID and the member list are in simplify-original.png: the recipe's resolved
+# frame on the live demo, plus the border padding the PNG has around it.
+IMAGE_SPOTS = """(recipe) => {
+  const PS = Palikkashot;
+  const f = PS.recipe.toState(PS.snapshot.snapshot(), recipe).state.frame;
+  const pad = recipe.frameStyle.padding;
+  const rel = (sel) => { const r = document.querySelector(sel).getBoundingClientRect();
+    return { x: r.left + scrollX - f.x + pad, y: r.top + scrollY - f.y + pad, w: r.width, h: r.height }; };
+  return { size: [Math.round(f.w) + 2 * pad, Math.round(f.h) + 2 * pad], profile: rel('#profile'), hetu: rel('#hetu'),
+           list: rel('[data-testid=member-list] h2') };
+}"""
+
+
+def image_editor_shot(browser, base: str, out: Path) -> None:
+    """The web image editor with a docs image opened in it, as a user would: two callouts and a pixelated redaction."""
+    source = out / "simplify-original.png"
+    recipe = json.loads((RECIPES / "simplify-original.recipe.json").read_text(encoding="utf-8"))
+    page = common.new_page(browser, base)
+    common.goto(page, f"{base}/demo/index.html#/members")
+    spots = page.evaluate(IMAGE_SPOTS, recipe)
+    data = source.read_bytes()
+    size = list(struct.unpack(">II", data[16:24]))
+    if size != spots["size"]:
+        raise ShotError(f"simplify-original.png is {size}, expected {spots['size']}: did its recipe change?")
+    common.goto(page, f"{base}/demo/image.html")
+    page.set_input_files("[data-ps-file]", files=[{"name": "member-page.png", "mimeType": "image/png", "buffer": data}])
+    page.wait_for_selector(f"{HOST} .ps-dock")
+    x0, y0 = page.evaluate("() => { const r = Palikkashot.ui.current.canvasEl.getBoundingClientRect(); return [r.left, r.top]; }")
+    page.keyboard.press("n")
+    for spot in (spots["profile"], spots["list"]):
+        page.mouse.click(x0 + spot["x"] + spot["w"] - 28, y0 + spot["y"] + 26)
+    page.keyboard.press("x")
+    page.keyboard.press("[")  # solid → pixelate
+    h = spots["hetu"]
+    page.mouse.move(x0 + h["x"] - 4, y0 + h["y"] - 3)
+    page.mouse.down()
+    page.mouse.move(x0 + h["x"] + h["w"] + 4, y0 + h["y"] + h["h"] + 3, steps=4)
+    page.mouse.up()
+    state = page.evaluate("() => Palikkashot.ui.current.state.annotations.map((a) => a.type + ':' + (a.style || ''))")
+    if state != ["callout:", "callout:", "redact:pixelate"]:
+        raise ShotError(f"image editor annotations: {state}")
+    page.keyboard.press("Escape")  # deselect
+    page.mouse.move(1270, 790)
+    page.wait_for_function(f"() => document.querySelector('{HOST}').shadowRoot.querySelector('.ps-toast').hidden", timeout=5000)
+    page.screenshot(path=out / "ui-image-editor.png")
+    check_page(page, "image editor shot")
+    page.context.close()
+
+
 def dock_capture(browser, base: str, work: Path) -> tuple[list[dict], dict]:
     """Screenshot the dock at 2× and return each group's box relative to the dock."""
     ctx = browser.new_context(viewport=common.VIEWPORT, device_scale_factor=2, reduced_motion="reduce")
@@ -338,6 +391,10 @@ def main(argv: list[str] | None = None) -> int:
             dock_path = dock_recipe(base, work, groups, dock)
             run_runner([str(dock_path), "--base-url", base, "--out-dir", str(out), "--strict"])
             render_recipes(base, out)
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True, args=common.LAUNCH_ARGS)
+                image_editor_shot(browser, base, out)
+                browser.close()
             render_styled(base, out)
             drift(base, out, Path(tmp))
     except ShotError as err:

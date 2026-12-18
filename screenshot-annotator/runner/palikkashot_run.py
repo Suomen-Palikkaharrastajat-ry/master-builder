@@ -29,6 +29,9 @@ renders only the default. Files are `name[.<lang>][.<scheme>].png`: `name.png`, 
 row with its own baseline. More variants than --max-variants (default 8) is an error for that recipe; two
 recipes or variants writing the same file exit 2 before anything is rendered.
 
+Annotations saved in the image editor (`url: null`, `source.kind: "image"`) have no page to replay: each is
+reported as a failed recipe.
+
 --init-script FILE runs a JavaScript file in every page before its own scripts, with
 `globalThis.PALIKKASHOT_VARIANT = { scheme, lang }` set, for sites whose theme or language switch needs more
 than a recipe's declarative setup steps. It is a CLI option only: recipes are shared data and never carry code.
@@ -100,6 +103,16 @@ SETUP_FN = """(steps) => {
 }"""
 
 
+IMAGE_RECIPE_ERROR = "image recipe: there is no URL to replay; load it in the image editor"
+
+
+def is_image_recipe(recipe: dict) -> bool:
+    """Annotations saved in the image editor: there is no page to load (url null, source.kind "image")."""
+    source = recipe.get("source")
+    return not isinstance(recipe.get("url"), str) or not recipe["url"] or (
+        isinstance(source, dict) and source.get("kind") == "image")
+
+
 def find_recipes(paths: list[str]) -> list[Path]:
     out: list[Path] = []
     for p in map(Path, paths):
@@ -150,6 +163,8 @@ def plan_jobs(paths: list[Path], args: argparse.Namespace) -> list[Job]:
             recipe = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(recipe, dict):
                 raise ValueError("not a JSON object")
+            if is_image_recipe(recipe):
+                raise ValueError(IMAGE_RECIPE_ERROR)
             cfg = V.config(recipe)
             matrix = V.expand(recipe, args.schemes_list, args.langs_list, args.no_variants, args.max_variants)
         except (OSError, ValueError) as err:

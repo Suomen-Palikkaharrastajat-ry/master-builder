@@ -34,7 +34,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from helpers import LAUNCH_ARGS, ROOT, _Server, decode_png, diff_ratio
+from helpers import LAUNCH_ARGS, ROOT, _Server, decode_png, diff_ratio, fixture_png
 
 sys.path.insert(0, str(ROOT / "site"))
 sys.path.insert(0, str(ROOT / "site" / "tools"))
@@ -44,7 +44,7 @@ import variants as V  # noqa: E402  (runner/variants.py: images per recipe; help
 
 PREFIX = "/master-builder/"
 DOCS = ["index", "annotate", "simplify", "privacy", "recipes", "guides", "styles", "shortcuts"]
-PAGES = ["index.html", "demo/index.html"] + [f"docs/{d}.html" for d in DOCS]
+PAGES = ["index.html", "demo/index.html", "demo/image.html"] + [f"docs/{d}.html" for d in DOCS]
 FULL = os.environ.get("PS_SITE_FULL") == "1"
 # Visible elements (not the frame's element, its ancestors or descendants, nor hidden by the recipe) whose box
 # intersects the recipe's resolved frame. Returns their CSS paths.
@@ -174,6 +174,23 @@ class SiteBuildTest(unittest.TestCase):
         from extension_files import content_files
         self.assertEqual(build.demo_scripts(), [f for f in content_files() if f != "ui/main.js"])
 
+    def test_editor_page_loads_content_scripts_in_extension_order(self):
+        """editor.html is packaged as is (no build step), so its static script list must follow CONTENT_FILES."""
+        from extension_files import content_files
+        text = (ROOT / "editor.html").read_text(encoding="utf-8")
+        scripts = re.findall(r'<script src="([^"]+)"', text)
+        self.assertEqual(scripts, [f for f in content_files() if f != "ui/main.js"] + ["ui/editor.js"])
+        self.assertNotRegex(text, r"<script(?![^>]*\bsrc=)", "no inline scripts in an extension page")
+        self.assertNotRegex(text, r"\son[a-z]+=", "no inline event handlers in an extension page")
+        self.assertEqual(build.EDITOR_FILES, ["ui/editor.js", "ui/editor.css"])
+        self.assertIn('href="ui/editor.css"', text)
+
+    def test_annotate_docs_show_the_image_editor(self):
+        text = (ROOT / "site/pages/docs/annotate.html").read_text(encoding="utf-8")
+        self.assertRegex(text, r"<!-- @shot ui-image-editor \| ")
+        self.assertIn('id="image"', text)
+        self.assertIn("ui-image-editor.png", (ROOT / "site/tools/shots.py").read_text(encoding="utf-8"))
+
 
 class SiteTest(unittest.TestCase):
     base: str
@@ -292,7 +309,7 @@ class SiteTest(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 self.assertIn("manifest.json", z.namelist(), "manifest.json must be at the root (Load unpacked)")
                 self.assertEqual(json.loads(z.read("manifest.json"))["version"], version)
-                for f in build.demo_scripts() + ["background.js", "ui/main.js"]:
+                for f in build.demo_scripts() + build.EDITOR_FILES + ["background.js", "ui/main.js", "editor.html"]:
                     self.assertIn(f, z.namelist())
         status, sums, _ = fetch(self.base + "download/SHA256SUMS")
         self.assertEqual(status, 200)
@@ -500,6 +517,29 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(page.evaluate("getComputedStyle(document.getElementById('su-submit')).color"), "rgb(5, 19, 29)")
         self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('label[for=su-name]')).color"), "rgb(249, 250, 251)")
         self.assertEqual(self.errors, [])
+
+    def test_web_image_editor_works_offline(self):
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.base))
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+        page = self.open("demo/image.html")
+        self.assertIn("Your image never leaves the browser", page.text_content("main"))
+        self.assertFalse(page.evaluate("Palikkashot.platform.isExtension"))
+        page.set_input_files("[data-ps-file]", files=[{"name": "shot.png", "mimeType": "image/png", "buffer": fixture_png()}])
+        page.wait_for_selector("#palikkashot-host .ps-dock")
+        with page.expect_download() as dl:
+            page.keyboard.press("Control+s")
+        self.assertTrue(dl.value.suggested_filename.startswith("shot-"), dl.value.suggested_filename)
+        with open(dl.value.path(), "rb") as fh:
+            self.assertEqual(decode_png(fh.read())[:2], (400, 300))
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#palikkashot-host", state="detached")
+        self.assertTrue(page.is_visible("[data-ps-drop]"))
+        # The demo and the landing page link to it.
+        for path in ("demo/index.html", "index.html"):
+            status, body, _ = fetch(self.base + path)
+            self.assertIn('image.html"', body.decode("utf-8"), path)
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
 
     def test_demo_opens_palikkashot_without_the_extension(self):
         origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.base))

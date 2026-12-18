@@ -176,3 +176,39 @@ def diff_ratio(a: tuple[int, int, bytes], b: tuple[int, int, bytes], tol: int = 
         if max(abs(pa[i] - pb[i]), abs(pa[i + 1] - pb[i + 1]), abs(pa[i + 2] - pb[i + 2])) > tol:
             bad += 1
     return bad / (wa * ha)
+
+
+def encode_png(w: int, h: int, fn, phys: tuple[int, int] | None = None) -> bytes:
+    """Encode an 8-bit RGB PNG with the stdlib. fn(x, y) → (r, g, b). phys = (pixels per unit, unit) adds a pHYs
+    chunk (unit 1 = metre, so 5669 is 144 dpi)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        for x in range(w):
+            raw += bytes(fn(x, y)[:3])
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+    if phys is not None:
+        out += chunk(b"pHYs", struct.pack(">IIB", phys[0], phys[0], phys[1]))
+    return out + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+
+
+# The image fixture: 400×300 in four solid quadrants, with a 40×40 one-pixel checkerboard in the middle.
+QUADRANTS = {"tl": (230, 40, 40), "tr": (40, 160, 60), "bl": (40, 80, 220), "br": (250, 200, 10)}
+CHECKER = (180, 130, 40, 40)  # x, y, w, h
+
+
+def fixture_pixel(x: int, y: int) -> tuple[int, int, int]:
+    cx, cy, cw, ch = CHECKER
+    if cx <= x < cx + cw and cy <= y < cy + ch:
+        return (0, 0, 0) if (x + y) % 2 else (255, 255, 255)
+    return QUADRANTS[("t" if y < 150 else "b") + ("l" if x < 200 else "r")]
+
+
+def fixture_png(phys: tuple[int, int] | None = None) -> bytes:
+    return encode_png(400, 300, fixture_pixel, phys)

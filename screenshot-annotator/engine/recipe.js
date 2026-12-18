@@ -15,6 +15,8 @@
  *
  * A recipe is the same state with clone ids replaced by anchors (anchor.js), plus the URL and
  * viewport, so `run(recipe)` can regenerate the image later — in the extension or headless.
+ * An image scene's recipe (image.js) has `url: null` and `source: { kind: "image", name, width, height,
+ * density, sha256 }` instead: it restores annotations on the same image in the image editor, and run() rejects it.
  */
 "use strict";
 
@@ -152,7 +154,34 @@
     return live ? PS.anchor.describe(live) : null;
   }
 
+  const IMAGE_RECIPE_ERROR = "image recipe: there is no URL to replay; load it in the image editor";
+
+  /** The recipe of an image scene (image.js): annotations and output settings, the image described, never its pixels. */
+  function fromImageState(scene, state, extra) {
+    const im = scene.image;
+    return {
+      palikkashot: FORMAT,
+      url: null,
+      title: scene.title,
+      source: { kind: "image", name: im.name, width: scene.width, height: scene.height, density: im.density, sha256: im.sha256 },
+      frame: state.frame,
+      scale: state.scale,
+      frameStyle: state.frameStyle,
+      salt: state.salt,
+      options: state.options,
+      legend: !!state.legend,
+      ...(state.crop ? { crop: { ...state.crop } } : {}),
+      filters: [],
+      keep: [],
+      ops: [],
+      annotations: state.annotations.map((a) => ({ ...a })),
+      ...(state.i18n ? { i18n: clone(state.i18n) } : {}),
+      ...extra,
+    };
+  }
+
   function fromState(scene, state, extra = {}) {
+    if (PS.image && PS.image.isImageScene(scene)) return fromImageState(scene, state, extra);
     const ops = [];
     for (const op of state.ops) {
       if (op.op === "anonymizeAll") { ops.push({ op: op.op }); continue; }
@@ -286,6 +315,7 @@
    */
   async function run(recipe, opts = {}) {
     if (!recipe || recipe.palikkashot !== FORMAT) throw new Error("Not a Palikkashot recipe");
+    if (!recipe.url || (isObj(recipe.source) && recipe.source.kind === "image")) throw new Error(IMAGE_RECIPE_ERROR);
     if (recipe.scroll) window.scrollTo(recipe.scroll.x || 0, recipe.scroll.y || 0);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const scene = PS.snapshot.snapshot();
@@ -309,5 +339,5 @@
     return { dataUrl: out.canvas.toDataURL("image/png"), warnings, notes, width: out.canvas.width, height: out.canvas.height };
   }
 
-  PS.recipe = { FORMAT, emptyState, applyOps, derive, fromState, toState, run, withVariants, defaultLang, options, cropPlan };
+  PS.recipe = { FORMAT, IMAGE_RECIPE_ERROR, emptyState, applyOps, derive, fromState, toState, run, withVariants, defaultLang, options, cropPlan };
 })((globalThis.Palikkashot = globalThis.Palikkashot || {}));
